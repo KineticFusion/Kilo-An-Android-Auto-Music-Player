@@ -19,8 +19,8 @@ android {
         applicationId = "com.example.kilo"
         minSdk = 24
         targetSdk = 37
-        versionCode = 350
-        versionName = "3.5.0"
+        versionCode = 360
+        versionName = "3.6.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndkVersion = "27.0.12077973"
@@ -81,11 +81,15 @@ androidComponents {
             output.outputFileName.set("Kilo-${output.versionName.get()}.apk")
         }
     }
+
+    // Note: shredded, unused com.example.kilo.uinavigation2 / ui.theme2 packages
+    // are intentionally not part of the app module.
 }
 
 
     dependencies {
         implementation(platform(libs.androidx.compose.bom))
+        implementation(libs.androidx.navigation.compose)
         implementation(libs.androidx.activity.compose)
         implementation(libs.androidx.compose.material3)
         implementation(libs.androidx.compose.ui)
@@ -124,8 +128,18 @@ androidComponents {
         implementation(project(":networkmonitor"))
         implementation(project(":playbackrecovery"))
         implementation(project(":playbackoptimization"))
+        implementation(project(":karaoke"))
         implementation(libs.androidx.lifecycle.runtime.ktx)
         implementation(libs.androidx.room.runtime)
+        implementation(libs.kotlinx.coroutines.core)
+        implementation(libs.kotlinx.coroutines.android)
+        implementation(libs.timber)
+        implementation(libs.androidx.work.runtime)
+implementation(libs.androidx.work.runtime.ktx)
+
+    configurations.configureEach {
+        exclude(group = "com.intellij", module = "annotations")
+    }
         ksp(libs.androidx.room.compiler)
         testImplementation(libs.junit)
         androidTestImplementation(platform(libs.androidx.compose.bom))
@@ -149,6 +163,7 @@ androidComponents {
         implementation("androidx.media3:media3-ui:1.11.1")
         implementation("io.coil-kt:coil-compose:2.7.0")
         implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.26.5")
+        implementation(libs.onnxruntime.android)
         // Oboe for low-latency audio output (native crossfade engine) - 1.9.0+ for 16KB page alignment
         implementation(libs.oboe)
     }

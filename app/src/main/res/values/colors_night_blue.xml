@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Night-Blue Primary Palette -->
+    <color name="night_blue_primary_dark">#1A1F3A</color>
+    <color name="night_blue_primary">#2D3B6E</color>
+    <color name="night_blue_primary_light">#4A6FA5</color>
+    <color name="night_blue_primary_variant">#3D5A8E</color>
+
+    <!-- Night-Blue Background -->
+    <color name="night_blue_background">#0D1122</color>
+
+    <!-- Night-Blue Surface Palette -->
+    <color name="night_blue_surface_dark">#0D1122</color>
+    <color name="night_blue_surface">#1A1F3A</color>
+    <color name="night_blue_surface_light">#2D3B6E</color>
+    <color name="night_blue_surface_variant">#1E2A4A</color>
+    <color name="night_blue_surface_container">#253058</color>
+    <color name="night_blue_surface_container_high">#2E3C6B</color>
+    <color name="night_blue_surface_container_highest">#3A4B7E</color>
+
+    <!-- Night-Blue On Colors -->
+    <color name="night_blue_on_primary">#FFFFFF</color>
+    <color name="night_blue_on_surface">#E8EBF3</color>
+    <color name="night_blue_on_surface_variant">#B8BDD0</color>
+    <color name="night_blue_on_background">#E8EBF3</color>
+
+    <!-- Night-Blue Accent Palette -->
+    <color name="night_blue_accent">#6B9BFF</color>
+    <color name="night_blue_accent_light">#9BC1FF</color>
+    <color name="night_blue_accent_dark">#4A7CEB</color>
+    <color name="night_blue_accent_variant">#5A88F5</color>
+
+    <!-- Night-Blue Secondary -->
+    <color name="night_blue_secondary">#5A6FA8</color>
+    <color name="night_blue_secondary_light">#7A95C5</color>
+    <color name="night_blue_secondary_dark">#455682</color>
+    <color name="night_blue_on_secondary">#FFFFFF</color>
+
+    <!-- Night-Blue Tertiary -->
+    <color name="night_blue_tertiary">#7C5CFF</color>
+    <color name="night_blue_tertiary_light">#A892FF</color>
+    <color name="night_blue_tertiary_dark">#5E3ADE</color>
+    <color name="night_blue_on_tertiary">#FFFFFF</color>
+
+    <!-- Night-Blue Outline -->
+    <color name="night_blue_outline">#6E7C9E</color>
+    <color name="night_blue_outline_variant">#4A5878</color>
+
+    <!-- Night-Blue Error -->
+    <color name="night_blue_error">#FF6B6B</color>
+    <color name="night_blue_error_container">#3A1A1A</color>
+    <color name="night_blue_on_error">#FFFFFF</color>
+    <color name="night_blue_on_error_container">#FFDADA</color>
+
+    <!-- Frosted Glass Overlays -->
+    <color name="frosted_glass_white_10">#1AFFFFFF</color>
+    <color name="frosted_glass_white_15">#26FFFFFF</color>
+    <color name="frosted_glass_white_20">#33FFFFFF</color>
+    <color name="frosted_glass_white_30">#4DFFFFFF</color>
+    <color name="frosted_glass_white_5">#0DFFFFFF</color>
+    <color name="frosted_glass_white_8">#14FFFFFF</color>
+    <color name="frosted_glass_white_12">#1FFFFFFF</color>
+
+    <color name="frosted_glass_black_10">#1A000000</color>
+    <color name="frosted_glass_black_20">#33000000</color>
+    <color name="frosted_glass_black_30">#4D000000</color>
+    <color name="frosted_glass_black_40">#66000000</color>
+    <color name="frosted_glass_black_50">#80000000</color>
+    <color name="frosted_glass_black_60">#99000000</color>
+    <color name="frosted_glass_black_70">#B3000000</color>
+    <color name="frosted_glass_black_80">#CC000000</color>
+    <color name="frosted_glass_black_90">#E6000000</color>
+
+    <!-- Frosted Glass Borders -->
+    <color name="frosted_border_primary">#336B9BFF</color>
+    <color name="frosted_border_secondary">#26FFFFFF</color>
+    <color name="frosted_border_subtle">#1AFFFFFF</color>
+    <color name="frosted_border_accent">#4D6B9BFF</color>
+
+    <!-- Elevation Shadows for Night-Blue -->
+    <color name="night_blue_shadow_1">#0F000000</color>
+    <color name="night_blue_shadow_2">#1A000000</color>
+    <color name="night_blue_shadow_3">#26000000</color>
+    <color name="night_blue_shadow_4">#33000000</color>
+    <color name="night_blue_shadow_5">#40000000</color>
+
+    <!-- Inverse Colors for Night-Blue -->
+    <color name="night_blue_inverse_surface">#E8EBF3</color>
+    <color name="night_blue_inverse_on_surface">#1A1F3A</color>
+    <color name="night_blue_inverse_primary">#2D3B6E</color>
+
+    <!-- Scrim -->
+    <color name="night_blue_scrim">#80000000</color>
+</resources>

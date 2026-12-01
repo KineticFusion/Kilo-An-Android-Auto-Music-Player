@@ -1,6 +1,6 @@
 package com.example.kilo.lyrics
 
-import com.example.kilo.SongItemClean
+import com.example.kilo.companion.SongItemClean
 import com.example.kilo.lyrics.models.Lyrics
 
 object LyricsDownloader {

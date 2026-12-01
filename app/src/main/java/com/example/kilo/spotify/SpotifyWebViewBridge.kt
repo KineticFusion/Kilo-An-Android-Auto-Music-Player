@@ -48,10 +48,13 @@ import java.util.concurrent.atomic.AtomicLong
 
 // Inner class for JavaScript interface (host -> page)
 @SuppressLint("JavascriptInterface")
-class SpotifyHostInterface(private val webView: WebView) {
+class SpotifyHostInterface(
+    private val webView: WebView,
+    private val onMessage: (String) -> Unit = {}
+) {
     @JavascriptInterface
     fun postMessage(json: String) {
-        // Handled by controller via callback
+        onMessage(json)
     }
 }
 
@@ -66,8 +69,7 @@ fun SpotifyWebViewBridge(
     onError: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
-    val controller by remember { mutableStateOf<SpotifyBridgeController?>(null) }
-    val webViewJob by remember { mutableStateOf<Job?>(null) }
+    val bridgeController = remember { SpotifyBridgeControllerImpl() }
 
     AndroidView(
         modifier = modifier
@@ -75,10 +77,11 @@ fun SpotifyWebViewBridge(
             .background(Color.Black),
         factory = { ctx ->
             WebView(ctx).apply {
+                CookieManager.getInstance().setAcceptCookie(true)
+                CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                 settings.apply {
                     javaScriptEnabled = true
                     domStorageEnabled = true
-                    // databaseEnabled deprecated - removed to prevent crashes
                     cacheMode = WebSettings.LOAD_DEFAULT
                     mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
                     userAgentString = "Mozilla/5.0 (Linux; Android 14; Pixel 8 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
@@ -104,31 +107,34 @@ fun SpotifyWebViewBridge(
                         if (url?.startsWith("https://open.spotify.com") == true) {
                             view?.let { webView ->
                                 webView.injectBridge(context)
+                                // DOM mutation fallback: re-check bridge readiness after SPA hydration
+                                webView.postDelayed({ webView.injectBridge(context) }, 1200L)
                             }
                         }
                     }
 
                     override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                         val url = request?.url.toString() ?: return false
-                        // Keep navigation within Spotify domain
                         return !url.startsWith("https://open.spotify.com") && !url.startsWith("https://accounts.spotify.com")
                     }
                 }
 
-                // Add JavaScript interface for host -> page communication
-                val hostInterface = SpotifyHostInterface(this)
+                val hostInterface = SpotifyHostInterface(this) { json ->
+                    runCatching {
+                        val obj = JSONObject(json)
+                        when (obj.optString("type")) {
+                            "error" -> onError(obj.optString("error", "Spotify bridge error"))
+                            "ready" -> onReady(bridgeController)
+                        }
+                    }
+                }
                 addJavascriptInterface(hostInterface, "MyspotiHost")
 
                 loadUrl("https://open.spotify.com")
             }
         },
-        update = { webView ->
-            // Updates handled via controller
-        }
+        update = { _ -> }
     )
-
-    // Bridge controller that manages communication
-    val bridgeController = remember { SpotifyBridgeControllerImpl() }
 
     LaunchedEffect(Unit) {
         onReady(bridgeController)

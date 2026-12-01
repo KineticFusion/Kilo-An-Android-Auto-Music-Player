@@ -1,6 +1,6 @@
 package com.example.kilo.discovery.social.jam
 
-import com.example.kilo.SongItemClean
+import com.example.kilo.companion.SongItemClean
 import com.example.kilo.discovery.JamSession
 import java.util.UUID
 

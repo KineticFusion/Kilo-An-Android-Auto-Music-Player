@@ -127,4 +127,14 @@ Java_com_example_kilo_playback_NativeAudioEngine_nativeGetSampleRate(JNIEnv* env
     return gMixer->getSampleRate();
 }
 
+JNIEXPORT void JNICALL
+Java_com_example_kilo_playback_NativeAudioEngine_nativeSetVocalLevel(JNIEnv* env, jclass clazz,
+                                                                     jfloat level) {
+    if (!gMixer) {
+        LOGE("nativeSetVocalLevel: mixer not initialized");
+        return;
+    }
+    gMixer->setVocalLevel(level);
+}
+
 } // extern "C"

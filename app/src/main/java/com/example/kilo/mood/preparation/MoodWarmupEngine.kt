@@ -1,7 +1,7 @@
 package com.example.kilo.mood.preparation
 
 import android.content.Context
-import com.example.kilo.SongItemClean
+import com.example.kilo.companion.SongItemClean
 
 /** Mood fast lane: index up to twenty songs and prepare them through the shared pipeline. */
 object MoodWarmupEngine {

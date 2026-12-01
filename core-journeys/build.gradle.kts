@@ -10,4 +10,9 @@ android {
     }
 }
 
-dependencies { api(project(":core-companion")) }
+dependencies {
+    api(project(":core-companion"))
+    api(libs.kotlinx.coroutines.core)
+    api(libs.kotlinx.coroutines.android)
+    api(libs.timber)
+}

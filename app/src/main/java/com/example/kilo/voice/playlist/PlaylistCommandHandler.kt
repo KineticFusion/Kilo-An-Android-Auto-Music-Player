@@ -1,7 +1,7 @@
 package com.example.kilo.voice.playlist
 
 import com.example.kilo.MainViewModel
-import com.example.kilo.SavedPlaylist
+import com.example.kilo.models.SavedPlaylist
 import com.example.kilo.voice.domain.VoiceCommand
 
 class PlaylistCommandHandler(private val viewModel: MainViewModel, private val resolver: PlaylistVoiceResolver) {

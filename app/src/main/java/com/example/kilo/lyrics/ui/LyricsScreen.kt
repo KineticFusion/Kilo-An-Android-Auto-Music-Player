@@ -4,8 +4,17 @@ package com.example.kilo.lyrics.ui
 import android.graphics.BitmapFactory
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,20 +25,25 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.CircularProgressIndicator
@@ -61,7 +75,7 @@ import android.widget.Toast
 import coil.compose.AsyncImage
 import com.example.kilo.PlayerHolder
 import com.example.kilo.playback.v5.MainThreadPlayerGateway
-import com.example.kilo.SongItemClean
+import com.example.kilo.companion.SongItemClean
 import com.example.kilo.lyrics.LyricsManager
 import com.example.kilo.lyrics.LyricsDownloader
 import com.example.kilo.lyrics.LyricsSettings
@@ -98,6 +112,8 @@ fun LyricsScreen(
     var currentIndex by remember(song.id) { mutableIntStateOf(-1) }
     var seekPreview by remember(song.id) { mutableStateOf<Float?>(null) }
     var translatedLines by remember(song.id) { mutableStateOf<List<LyricsLine>?>(null) }
+    var shareCardLines by remember(song.id) { mutableStateOf<List<String>?>(null) }
+    var showSearchLyricsDialog by remember(song.id) { mutableStateOf(false) }
     val lyricsEnabled = remember(song.id) { LyricsSettings.enabled(context) }
     val karaokeEnabled = remember(song.id) { LyricsSettings.karaoke(context) }
     val autoScrollEnabled = remember(song.id) { LyricsSettings.autoScroll(context) }
@@ -144,15 +160,27 @@ fun LyricsScreen(
         lyrics == null && loading -> Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             CircularProgressIndicator(color = accent)
         }
-        lyrics == null -> Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        lyrics == null || lyrics!!.lines.isEmpty() -> Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
             Text("Lyrics aren’t available for this track yet.", color = Color.White.copy(alpha = 0.72f), textAlign = TextAlign.Center)
-        }
-        lyrics!!.lines.isEmpty() -> Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text("Lyrics aren’t available for this track yet.", color = Color.White.copy(alpha = 0.72f), textAlign = TextAlign.Center)
+            Spacer(Modifier.height(16.dp))
+            Button(
+                onClick = { showSearchLyricsDialog = true },
+                colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color.Black),
+                shape = RoundedCornerShape(999.dp)
+            ) {
+                Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Search / Fix Lyrics", fontWeight = FontWeight.Bold)
+            }
         }
         else -> {
             val data = lyrics!!
             val displayLines = translatedLines ?: data.lines
+            val haptics = LocalHapticFeedback.current
             val duration = player.duration.takeIf { it > 0L && it != androidx.media3.common.C.TIME_UNSET } ?: song.durationMs
             val progress = if (duration > 0L) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
             BoxWithConstraints(modifier.fillMaxSize()) {
@@ -173,7 +201,7 @@ fun LyricsScreen(
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(if (karaokeEnabled) "KARAOKE LYRICS" else "LYRICS", color = accent, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.4.sp)
-                            Text("${song.title} · ${song.artist}", color = Color.White.copy(alpha = 0.72f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("${song.title} \u00B7 ${song.artist}", color = Color.White.copy(alpha = 0.72f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (translationEnabled && !TranslationManager.isAvailable()) {
                                 Text("Translation provider not configured", color = Color.White.copy(alpha = 0.48f), fontSize = 10.sp, maxLines = 1)
                             }
@@ -181,17 +209,15 @@ fun LyricsScreen(
                                 Text("Karaoke timing is approximate for this track", color = Color.White.copy(alpha = 0.48f), fontSize = 10.sp, maxLines = 1)
                             }
                         }
+                        IconButton(onClick = { showSearchLyricsDialog = true }) { Icon(Icons.Default.Search, contentDescription = "Search / Fix Lyrics", tint = Color.White) }
                         IconButton(onClick = {
-                            scope.launch {
-                                val bitmap = withContext(Dispatchers.IO) {
-                                    val line = displayLines.getOrNull(currentIndex)?.content ?: displayLines.first().content
-                                    val art = loadArtwork(song.coverUrl)
-                                    LyricsCardGenerator.render(song.title, song.artist, line, accent.toArgb(), art).also { art?.recycle() }
-                                }
-                                val file = withContext(Dispatchers.IO) { LyricsImageRenderer.save(context, bitmap) }
-                                ShareManager.share(context, file, song.id, song.title)
-                                bitmap.recycle()
-                            }
+                            val currentIdx = currentIndex.coerceAtLeast(0)
+                            val picked = displayLines
+                                .subList(currentIdx, (currentIdx + 4).coerceAtMost(displayLines.size))
+                                .map { it.content.trim() }
+                                .filter { it.isNotBlank() }
+                                .take(4)
+                            if (picked.isNotEmpty()) shareCardLines = picked
                         }) { Icon(Icons.Default.Share, contentDescription = "Share lyrics card", tint = Color.White) }
                         IconButton(onClick = {
                             scope.launch {
@@ -216,10 +242,27 @@ fun LyricsScreen(
                                 else -> 0.24f
                             }
                             val scale by animateFloatAsState(if (active && animatedHighlight && !karaokeEnabled) 1.02f else 1f, tween(150), label = "lyric-line-scale")
+                            @OptIn(ExperimentalFoundationApi::class)
                             val lineModifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
                                     .graphicsLayer(scaleX = scale, scaleY = scale)
                                     .graphicsLayer(alpha = lineOpacity)
-                                    .clickable(enabled = line.startMs >= 0L) { onSeek(line.startMs) }
+                                    .combinedClickable(
+                                        enabled = line.startMs >= 0L || line.content.isNotBlank(),
+                                        onClick = {
+                                            if (line.startMs >= 0L) {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                onSeek(line.startMs)
+                                            }
+                                        },
+                                        onLongClick = {
+                                            val picked = displayLines
+                                                .subList(index, (index + 4).coerceAtMost(displayLines.size))
+                                                .map { it.content.trim() }
+                                                .filter { it.isNotBlank() }
+                                                .take(4)
+                                            if (picked.isNotEmpty()) shareCardLines = picked
+                                        }
+                                    )
                                     .padding(horizontal = 16.dp, vertical = 8.dp)
                             if (karaokeEnabled && active) {
                                 LyricsTheme(accent) { KaraokeLyricsView(line, position, lineModifier) }
@@ -262,6 +305,234 @@ fun LyricsScreen(
             }
         }
     }
+
+    shareCardLines?.let { initialLines ->
+        var selectedCount by remember(initialLines) { mutableIntStateOf(initialLines.size.coerceIn(1, 4)) }
+        val activeLines = initialLines.take(selectedCount)
+        AlertDialog(
+            onDismissRequest = { shareCardLines = null },
+            containerColor = Color(0xFF10131C),
+            title = {
+                Text("Share Lyric Card", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(Brush.linearGradient(listOf(accent.copy(alpha = 0.22f), Color(0xFF181C28))))
+                            .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(22.dp))
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            AsyncImage(
+                                model = song.coverUrl,
+                                contentDescription = null,
+                                modifier = Modifier.size(42.dp).clip(RoundedCornerShape(10.dp)),
+                                contentScale = ContentScale.Crop
+                            )
+                            Column(Modifier.weight(1f)) {
+                                Text(song.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(song.artist, color = Color.White.copy(alpha = 0.72f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            activeLines.forEach { l ->
+                                Text(l, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 22.sp)
+                            }
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            Text("KILO", color = accent.copy(alpha = 0.85f), fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.8.sp)
+                        }
+                    }
+                    if (initialLines.size > 1) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Lines: $selectedCount", color = Color.White.copy(alpha = 0.75f), fontSize = 12.sp)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                TextButton(onClick = { if (selectedCount > 1) selectedCount-- }, enabled = selectedCount > 1) {
+                                    Text("-1", color = accent)
+                                }
+                                TextButton(onClick = { if (selectedCount < initialLines.size) selectedCount++ }, enabled = selectedCount < initialLines.size) {
+                                    Text("+1", color = accent)
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val textToRender = activeLines.joinToString("\n")
+                        shareCardLines = null
+                        scope.launch {
+                            val bitmap = withContext(Dispatchers.IO) {
+                                val art = loadArtwork(song.coverUrl)
+                                LyricsCardGenerator.render(song.title, song.artist, textToRender, accent.toArgb(), art).also { art?.recycle() }
+                            }
+                            val file = withContext(Dispatchers.IO) { LyricsImageRenderer.save(context, bitmap) }
+                            ShareManager.share(context, file, song.id, song.title)
+                            bitmap.recycle()
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color.Black),
+                    shape = RoundedCornerShape(999.dp)
+                ) {
+                    Text("Share PNG", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { shareCardLines = null }) {
+                    Text("Close", color = Color.White.copy(alpha = 0.72f))
+                }
+            }
+        )
+    }
+
+    if (showSearchLyricsDialog) {
+        SearchLyricsDialog(
+            song = song,
+            accent = accent,
+            onDismiss = { showSearchLyricsDialog = false },
+            onLyricsSelected = {
+                showSearchLyricsDialog = false
+                loading = true
+                scope.launch {
+                    lyrics = runCatching { LyricsManager.find(song) }.getOrNull()
+                    loading = false
+                }
+            }
+        )
+    }
+}
+
+@Composable
+fun SearchLyricsDialog(
+    song: SongItemClean,
+    accent: Color,
+    onDismiss: () -> Unit,
+    onLyricsSelected: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    val norm = remember(song.id) { com.example.kilo.normalizeLyricsQuery(song.title, song.artist) }
+    var titleQuery by remember(song.id) { mutableStateOf(norm.cleanTitle) }
+    var artistQuery by remember(song.id) { mutableStateOf(norm.primaryArtist) }
+    var isSearching by remember { mutableStateOf(false) }
+    var results by remember { mutableStateOf<List<com.example.kilo.LyricsRepository.LrclibSearchResult>>(emptyList()) }
+    var searched by remember { mutableStateOf(false) }
+
+    fun doSearch() {
+        scope.launch {
+            isSearching = true
+            searched = true
+            results = com.example.kilo.LyricsRepository.searchLrclib(titleQuery, artistQuery)
+            isSearching = false
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        doSearch()
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF10131C),
+        title = {
+            Text("Search / Fix Lyrics", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                androidx.compose.material3.OutlinedTextField(
+                    value = titleQuery,
+                    onValueChange = { titleQuery = it },
+                    label = { Text("Song Title", color = Color.White.copy(alpha = 0.6f)) },
+                    singleLine = true,
+                    colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = accent,
+                        unfocusedBorderColor = Color.White.copy(alpha = 0.3f),
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                androidx.compose.material3.OutlinedTextField(
+                    value = artistQuery,
+                    onValueChange = { artistQuery = it },
+                    label = { Text("Artist Name", color = Color.White.copy(alpha = 0.6f)) },
+                    singleLine = true,
+                    colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = accent,
+                        unfocusedBorderColor = Color.White.copy(alpha = 0.3f),
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Button(
+                    onClick = { doSearch() },
+                    colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color.Black),
+                    shape = RoundedCornerShape(999.dp),
+                    modifier = Modifier.align(Alignment.End)
+                ) {
+                    Text("Search", fontWeight = FontWeight.Bold)
+                }
+
+                if (isSearching) {
+                    Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(color = accent)
+                    }
+                } else if (results.isEmpty() && searched) {
+                    Text("No matching lyrics found.", color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp, modifier = Modifier.padding(vertical = 12.dp))
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        itemsIndexed(results, key = { _, item -> item.id }) { _, item ->
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color.White.copy(alpha = 0.08f))
+                                    .clickable {
+                                        val lrc = if (item.isSynced) item.syncedLyrics else item.plainLyrics
+                                        val vId = song.videoId.ifBlank { song.id }
+                                        com.example.kilo.LyricsRepository.saveManualLyrics(context, vId, lrc)
+                                        onLyricsSelected(lrc)
+                                    }
+                                    .padding(10.dp)
+                            ) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Text(item.trackName, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                    Text(
+                                        if (item.isSynced) "Synced" else "Plain",
+                                        color = if (item.isSynced) accent else Color.White.copy(alpha = 0.5f),
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                Text("${item.artistName} \u00B7 ${item.albumName}", color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = Color.White.copy(alpha = 0.72f))
+            }
+        }
+    )
 }
 
 private fun loadArtwork(url: String): android.graphics.Bitmap? = runCatching {

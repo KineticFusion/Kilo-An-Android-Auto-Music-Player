@@ -1,6 +1,6 @@
 package com.example.kilo.discovery.radio
 
-import com.example.kilo.SongItemClean
+import com.example.kilo.companion.SongItemClean
 import com.example.kilo.discovery.PlaylistDNA
 import com.example.kilo.discovery.discoveryEnergy
 import com.example.kilo.discovery.discoveryGenreAffinity

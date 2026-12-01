@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Kilo Night-Blue App Logo
+  Frosted glass style logo with night-blue gradient
+  Used for launcher icon, splash screen, and branding
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Frosted glass background circle -->
+    <path
+        android:pathData="M54,54 m-50,0 a50,50 0,1,1 100,0 a50,50 0,1,1 -100,0"
+        android:fillColor="#1A1F3A"
+        android:strokeColor="#336B9BFF"
+        android:strokeWidth="1.5" />
+
+    <!-- Inner glow ring -->
+    <path
+        android:pathData="M54,54 m-46,0 a46,46 0,1,1 92,0 a46,46 0,1,1 -92,0"
+        android:strokeColor="#1A6B9BFF"
+        android:strokeWidth="2" />
+
+    <!-- Kilo "K" letterform - main vertical stroke -->
+    <path
+        android:pathData="M38,30 L38,78"
+        android:strokeColor="#6B9BFF"
+        android:strokeWidth="6"
+        android:strokeLineCap="round" />
+
+    <!-- Kilo "K" letterform - upper diagonal -->
+    <path
+        android:pathData="M38,42 L58,30"
+        android:strokeColor="#6B9BFF"
+        android:strokeWidth="6"
+        android:strokeLineCap="round" />
+
+    <!-- Kilo "K" letterform - lower diagonal -->
+    <path
+        android:pathData="M38,42 L58,54"
+        android:strokeColor="#6B9BFF"
+        android:strokeWidth="6"
+        android:strokeLineCap="round" />
+
+    <!-- Accent highlight on vertical stroke -->
+    <path
+        android:pathData="M38,30 L38,50"
+        android:strokeColor="#9BC1FF"
+        android:strokeWidth="2"
+        android:strokeLineCap="round" />
+
+    <!-- Accent highlight on upper diagonal -->
+    <path
+        android:pathData="M38,42 L48,36"
+        android:strokeColor="#9BC1FF"
+        android:strokeWidth="2"
+        android:strokeLineCap="round" />
+
+    <!-- Accent highlight on lower diagonal -->
+    <path
+        android:pathData="M38,42 L48,48"
+        android:strokeColor="#9BC1FF"
+        android:strokeWidth="2"
+        android:strokeLineCap="round" />
+
+    <!-- Subtle sparkle/glint effect -->
+    <path
+        android:pathData="M62,28 L66,24 M64,22 L64,30"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round" />
+
+    <path
+        android:pathData="M70,40 L73,37 M71.5,36 L71.5,41"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1"
+        android:strokeLineCap="round" />
+
+    <!-- Bottom accent dot -->
+    <path
+        android:pathData="M 51,82 a 3,3 0 1,0 6,0 a 3,3 0 1,0 -6,0"
+        android:fillColor="#7C5CFF" />
+
+</vector>

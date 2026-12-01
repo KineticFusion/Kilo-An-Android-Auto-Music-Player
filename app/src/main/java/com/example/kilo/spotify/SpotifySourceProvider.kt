@@ -11,6 +11,9 @@ import com.example.kilo.streaming.ResolvedStream
 import com.example.kilo.streaming.SourceType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.net.HttpURLConnection
+import java.net.URL
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -137,10 +140,11 @@ class SpotifySourceProvider(
     }
 
     /**
-     * Get playlist tracks
+     * Get playlist tracks (with public embed fallback for unauthenticated access)
      */
     suspend fun fetchPlaylistTracks(playlistId: String, limit: Int = 100): List<HybridTrack> = withContext(Dispatchers.IO) {
-        runCatching {
+        // Try authenticated API first
+        val authenticatedResult = runCatching {
             SpotifyApiClient.getPlaylistTracks(appContext, playlistId, limit)?.mapNotNull { track ->
                 val artists = track.artists.map { it.name }.joinToString(", ")
                 val albumName = track.album?.name ?: ""
@@ -162,9 +166,192 @@ class SpotifySourceProvider(
                     isExplicit = track.explicit
                 )
             } ?: emptyList()
-        }.getOrElse { err ->
-            Log.w(TAG, "Failed to fetch playlist tracks: ${err.message}")
-            emptyList()
+        }.getOrNull()
+
+        if (authenticatedResult != null && authenticatedResult.isNotEmpty()) {
+            return@withContext authenticatedResult
+        }
+
+        // Fallback: Try public embed endpoint (no auth required)
+        Log.d(TAG, "Authenticated fetch failed or empty, trying public embed fallback for playlist: $playlistId")
+        return@withContext fetchPublicSpotifyPlaylistTracks(playlistId, limit)
+    }
+
+    /**
+     * Fetch public Spotify playlist tracks via embed endpoint (no auth required)
+     * This mirrors YouTube's fetchPublicYouTubePlaylistTracks pattern
+     */
+    private suspend fun fetchPublicSpotifyPlaylistTracks(playlistId: String, limit: Int): List<HybridTrack> = withContext(Dispatchers.IO) {
+        return@withContext runCatching {
+            // Use Spotify's public embed endpoint: https://open.spotify.com/embed/playlist/{playlistId}
+            val url = "https://open.spotify.com/embed/playlist/$playlistId"
+            val conn = URL(url).openConnection() as HttpURLConnection
+            conn.requestMethod = "GET"
+            conn.connectTimeout = 10000
+            conn.readTimeout = 15000
+            conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36")
+            conn.setRequestProperty("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+
+            val responseCode = conn.responseCode
+            if (responseCode !in 200..299) {
+                Log.w(TAG, "Public Spotify embed fetch failed: $responseCode")
+                return@runCatching emptyList()
+            }
+
+            val html = conn.inputStream.bufferedReader().readText()
+            conn.disconnect()
+
+            // Parse the embed page for track data (Spotify embeds contain track data in JSON-LD or script tags)
+            val tracks = parseSpotifyEmbedTracks(html, playlistId)
+            Log.d(TAG, "Public embed fallback: found ${tracks.size} tracks for playlist $playlistId")
+            tracks.take(limit)
+        }.onFailure { e ->
+            Log.w(TAG, "Public Spotify embed fallback failed for $playlistId", e)
+        }.getOrDefault(emptyList())
+    }
+
+    /**
+     * Parse track data from Spotify embed page HTML
+     * Looks for JSON-LD structured data or window.__SPOTIFY_EMBED_DATA__ pattern
+     */
+    private fun parseSpotifyEmbedTracks(html: String, playlistId: String): List<HybridTrack> {
+        val tracks = mutableListOf<HybridTrack>()
+
+        // Strategy 1: Look for JSON-LD structured data (MusicPlaylist schema)
+        val jsonLdPattern = """<script type="application/ld\+json">([\s\S]*?)</script>""".toRegex()
+        jsonLdPattern.findAll(html).forEach { match ->
+            val jsonStr = match.groupValues[1]
+            try {
+                val json = JSONObject(jsonStr)
+                if (json.optString("@type") == "MusicPlaylist" || json.optString("@type") == "Playlist") {
+                    val trackEntities = json.optJSONObject("tracks")?.optJSONArray("itemListElement")
+                    trackEntities?.let { items ->
+                        for (i in 0 until items.length()) {
+                            val item = items.optJSONObject(i)?.optJSONObject("item")
+                            item?.let { track ->
+                                val trackId = track.optString("@id", "").substringAfterLast(":").takeIf { it.isNotBlank() }
+                                val name = track.optString("name", "")
+                                val artistArr = track.optJSONArray("byArtist")
+                                val artists = artistArr?.let { arr ->
+                                    (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.optString("name") }.joinToString(", ")
+                                } ?: "Unknown Artist"
+                                val duration = track.optString("duration", "PT0S").parseISODuration() ?: 0L
+                                val image = track.optJSONObject("image")?.optString("contentUrl", "") ?: ""
+
+                                if (trackId != null && name.isNotBlank()) {
+                                    tracks += HybridTrack(
+                                        canonicalId = "spotify:$trackId",
+                                        rawId = trackId,
+                                        sourceId = config.id,
+                                        title = name,
+                                        artist = artists,
+                                        album = "Spotify Playlist",
+                                        coverUrl = image,
+                                        durationMs = duration,
+                                        codecBadge = "Spotify • Public",
+                                        isLossless = false,
+                                        isExplicit = false
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                Log.d(TAG, "Failed to parse JSON-LD from embed", e)
+            }
+        }
+
+        // Strategy 2: Look for window.__SPOTIFY_EMBED_DATA__ pattern
+        if (tracks.isEmpty()) {
+            val embedDataPattern = """window\.__SPOTIFY_EMBED_DATA__\s*=\s*({[\s\S]*?});""".toRegex()
+            embedDataPattern.find(html)?.groupValues?.getOrNull(1)?.let { jsonStr ->
+                try {
+                    val json = JSONObject(jsonStr)
+                    val playlistData = json.optJSONObject("playlist")
+                    playlistData?.let { pl ->
+                        val items = pl.optJSONArray("tracks")
+                        items?.let { trackArray ->
+                            for (i in 0 until trackArray.length()) {
+                                val track = trackArray.optJSONObject(i)?.optJSONObject("track")
+                                track?.let { t ->
+                                    val trackId = t.optString("uri", "").substringAfterLast(":").takeIf { it.isNotBlank() }
+                                    val name = t.optString("name", "")
+                                    val artistArr = t.optJSONArray("artists")
+                                    val artists = artistArr?.let { arr ->
+                                        (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.optString("name") }.joinToString(", ")
+                                    } ?: "Unknown Artist"
+                                    val duration = t.optLong("duration_ms", 0L)
+                                    val image = t.optJSONObject("album")?.optJSONArray("images")?.let { arr ->
+                                        (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.optString("url") }.lastOrNull()
+                                    }.orEmpty()
+
+                                    if (trackId != null && name.isNotBlank()) {
+                                        tracks += HybridTrack(
+                                            canonicalId = "spotify:$trackId",
+                                            rawId = trackId,
+                                            sourceId = config.id,
+                                            title = name,
+                                            artist = artists,
+                                            album = "Spotify Playlist",
+                                            coverUrl = image,
+                                            durationMs = duration,
+                                            codecBadge = "Spotify • Public",
+                                            isLossless = false,
+                                            isExplicit = t.optBoolean("explicit", false)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } catch (e: Exception) {
+                    Log.d(TAG, "Failed to parse __SPOTIFY_EMBED_DATA__", e)
+                }
+            }
+        }
+
+        // Strategy 3: Regex fallback for simple data extraction
+        if (tracks.isEmpty()) {
+            // Look for track URIs in the HTML
+            val trackUriPattern = """spotify:track:([A-Za-z0-9]{22})""".toRegex()
+            val trackNamesPattern = """data-track-name=["']([^"']+)["']""".toRegex()
+            val artistNamesPattern = """data-artist-name=["']([^"']+)["']""".toRegex()
+
+            val uris = trackUriPattern.findAll(html).map { it.groupValues[1] }.distinct().toList()
+            val names = trackNamesPattern.findAll(html).map { it.groupValues[1] }.toList()
+            val artists = artistNamesPattern.findAll(html).map { it.groupValues[1] }.toList()
+
+            for (i in uris.indices) {
+                val trackId = uris[i]
+                val name = names.getOrNull(i) ?: "Unknown Track"
+                val artist = artists.getOrNull(i) ?: "Unknown Artist"
+                tracks += HybridTrack(
+                    canonicalId = "spotify:$trackId",
+                    rawId = trackId,
+                    sourceId = config.id,
+                    title = name,
+                    artist = artist,
+                    album = "Spotify Playlist",
+                    coverUrl = "",
+                    durationMs = 0,
+                    codecBadge = "Spotify • Public",
+                    isLossless = false,
+                    isExplicit = false
+                )
+            }
+        }
+
+        return tracks.distinctBy { it.rawId }
+    }
+
+    /**
+     * Helper to parse ISO 8601 duration (e.g., PT3M45S) to milliseconds
+     */
+    private fun String.parseISODuration(): Long? {
+        val pattern = """PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?""".toRegex()
+        return pattern.matchEntire(this)?.destructured?.let { (h, m, s) ->
+            (h.toIntOrNull() ?: 0) * 3_600_000L + (m.toIntOrNull() ?: 0) * 60_000L + (s.toIntOrNull() ?: 0) * 1_000L
         }
     }
 

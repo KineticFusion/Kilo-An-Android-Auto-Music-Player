@@ -7,4 +7,9 @@
     <color name="teal_700">#FF018786</color>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
+
+    <!-- Floating Player -->
+    <color name="player_accent">#FFB783FF</color>
+    <color name="player_background">#FF1A1B24</color>
+    <color name="player_surface">#FF171821</color>
 </resources>

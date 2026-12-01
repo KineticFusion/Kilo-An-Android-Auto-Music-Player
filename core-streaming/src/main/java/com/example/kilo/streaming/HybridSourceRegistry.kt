@@ -171,13 +171,23 @@ object HybridSourceRegistry {
             return@withContext savedToken
         }
 
-        // Refresh token using cookie
-        if (cookie.isBlank()) {
+        // Refresh token using cookie (fall back to WebView CookieManager if prefs are empty)
+        val effectiveCookie = cookie.ifBlank {
+            runCatching {
+                android.webkit.CookieManager.getInstance()
+                    .getCookie("https://open.spotify.com/")
+                    .orEmpty()
+                    .split(';')
+                    .map { it.trim() }
+                    .firstOrNull { it.startsWith("sp_dc=") && it.length > 6 }
+                    .orEmpty()
+            }.getOrDefault("")
+        }
+        if (effectiveCookie.isBlank()) {
             Log.w("KiloHybridRegistry", "No Spotify cookie available for token refresh")
             return@withContext null
         }
-
-        Log.d("KiloHybridRegistry", "Refreshing Spotify token... cookie length: ${cookie.length}, starts with sp_dc: ${cookie.startsWith("sp_dc=")}")
+        Log.d("KiloHybridRegistry", "Refreshing Spotify token... cookie length: ${effectiveCookie.length}, starts with sp_dc: ${effectiveCookie.startsWith("sp_dc=")}")
 
         runCatching {
             val url = "https://open.spotify.com/get_access_token?reason=transport&productType=web_player"
@@ -191,7 +201,7 @@ object HybridSourceRegistry {
                 setRequestProperty("Accept-Language", "en-US,en;q=0.9")
                 setRequestProperty("Accept-Encoding", "gzip, deflate, br")
                 setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14; Pixel 7 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36")
-                setRequestProperty("Cookie", cookie)
+                setRequestProperty("Cookie", effectiveCookie)
                 setRequestProperty("Referer", "https://open.spotify.com/")
                 setRequestProperty("Origin", "https://open.spotify.com")
                 setRequestProperty("Sec-Fetch-Dest", "empty")
@@ -576,12 +586,12 @@ object HybridSourceRegistry {
         }
     }
 
-    private fun encrypt(value: String): String = runCatching {
+    internal fun encrypt(value: String): String = runCatching {
         if (aead == null) throw IllegalStateException("Tink not initialized")
         aead!!.encrypt(value.toByteArray(), "hybrid-source".toByteArray())
     }.getOrDefault(throw IllegalStateException("Encryption failed")).let { Base64.encodeToString(it, Base64.NO_WRAP) }
 
-    private fun decrypt(value: String): String? = runCatching {
+    internal fun decrypt(value: String): String? = runCatching {
         if (aead == null) throw IllegalStateException("Tink not initialized")
         val ciphertext = Base64.decode(value, Base64.NO_WRAP)
         String(aead!!.decrypt(ciphertext, "hybrid-source".toByteArray()), Charsets.UTF_8)
@@ -647,11 +657,28 @@ class SpotifyCatalogBridgeProvider(
     suspend fun fetchHomeRecommendations(limit: Int = 25): List<HybridTrack> = withContext(Dispatchers.IO) {
         val token = getAccessToken() ?: return@withContext emptyList()
         runCatching {
+            // Fetch user's top tracks as seeds for the recommendations API
             val topJson = spotifyGet("https://api.spotify.com/v1/me/top/tracks?limit=${limit.coerceIn(1, 30)}&time_range=short_term", token)
             val topItems = topJson?.optJSONArray("items")
+            var seedTrackIds = ""
             if (topItems != null && topItems.length() > 0) {
+                // Extract up to 5 track IDs (Spotify API limit for seed_tracks)
+                val ids = (0 until minOf(topItems.length(), 5)).mapNotNull { topItems.optJSONObject(it)?.optString("id") }.filter { it.isNotBlank() }
+                if (ids.isNotEmpty()) {
+                    seedTrackIds = ids.joinToString(",")
+                }
+                // Parse the top tracks themselves into HybridTrack objects
                 return@runCatching parseSpotifyTrackArray(topItems)
             }
+            // If we have seed track IDs, call the recommendations API
+            if (seedTrackIds.isNotBlank()) {
+                val recJson = spotifyGet("https://api.spotify.com/v1/recommendations?seed_tracks=$seedTrackIds&limit=${limit.coerceIn(1, 20)}", token)
+                val recItems = recJson?.optJSONArray("tracks")
+                if (recItems != null && recItems.length() > 0) {
+                    return@runCatching parseSpotifyTrackArray(recItems)
+                }
+            }
+            // Fallback: search for recent music
             search("year:2026", limit)
         }.getOrDefault(emptyList())
     }

@@ -1,7 +1,7 @@
 package com.example.kilo.playback.crossfade
 
 import android.content.Context
-import com.example.kilo.SongItemClean
+import com.example.kilo.companion.SongItemClean
 
 object SmartTransitionManager {
     private val cachedPlans = object : LinkedHashMap<String, TransitionPlan>(64, 0.75f, true) {

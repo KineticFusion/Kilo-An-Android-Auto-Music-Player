@@ -133,13 +133,13 @@ fun VoiceCommandOverlay(viewModel: MainViewModel, modifier: Modifier = Modifier)
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         transcript.ifBlank { partial.ifBlank {
-                            "Try “play my downloads”, “create playlist Road Trip” (or say “create playlist”, then give it a name), “add this song to playlist Favourites”, “add Blinding Lights to playlist Road Trip”, “rename playlist Road Trip to Weekend”, “download playlist Road Trip”, or “skip”."
+                            "Try 'play my downloads', 'create playlist Road Trip' (or say 'create playlist', then give it a name), 'add this song to playlist Favourites', 'add Blinding Lights to playlist Road Trip', 'rename playlist Road Trip to Weekend', 'download playlist Road Trip', or 'skip'."
                         } },
                         color = Color.White.copy(alpha = 0.88f)
                     )
                     Text(statusMessage, color = accent, fontWeight = FontWeight.Medium)
                     Text(
-                        "Commands are interpreted on-device. Speech availability depends on Android’s installed voice service and offline language model; online music searches need internet.",
+                        "Commands are interpreted on-device. Speech availability depends on Android's installed voice service and offline language model; online music searches need internet.",
                         color = Color.White.copy(alpha = 0.58f),
                         style = androidx.compose.material3.MaterialTheme.typography.bodySmall
                     )

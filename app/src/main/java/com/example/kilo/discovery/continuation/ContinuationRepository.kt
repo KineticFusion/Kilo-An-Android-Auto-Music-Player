@@ -1,6 +1,6 @@
 package com.example.kilo.discovery.continuation
 
-import com.example.kilo.SongItemClean
+import com.example.kilo.companion.SongItemClean
 
 class ContinuationRepository {
     private val queues = linkedMapOf<String, List<SongItemClean>>()

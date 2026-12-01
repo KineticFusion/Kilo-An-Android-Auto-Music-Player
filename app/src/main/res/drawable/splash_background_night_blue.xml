@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Kilo Night-Blue Splash Screen Background
+  Frosted glass style splash screen matching the app theme
+-->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Night-blue background -->
+    <item android:drawable="@color/night_blue_background" />
+
+    <!-- Centered app logo -->
+    <item
+        android:width="120dp"
+        android:height="120dp"
+        android:gravity="center"
+        android:drawable="@drawable/app_logo_night_blue" />
+
+    <!-- Subtle gradient overlay -->
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:type="radial"
+                android:centerX="50%"
+                android:centerY="50%"
+                android:gradientRadius="150%"
+                android:startColor="#00000000"
+                android:centerColor="#00000000"
+                android:endColor="#33000000"
+                android:angle="270" />
+        </shape>
+    </item>
+
+    <!-- Bottom accent line -->
+    <item
+        android:gravity="bottom"
+        android:height="2dp">
+        <shape android:shape="rectangle">
+            <gradient
+                android:type="linear"
+                android:startColor="#006B9BFF"
+                android:centerColor="#806B9BFF"
+                android:endColor="#006B9BFF"
+                android:angle="0" />
+        </shape>
+    </item>
+
+</layer-list>

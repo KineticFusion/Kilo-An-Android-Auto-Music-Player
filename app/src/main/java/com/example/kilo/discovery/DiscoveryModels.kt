@@ -1,6 +1,6 @@
 package com.example.kilo.discovery
 
-import com.example.kilo.SongItemClean
+import com.example.kilo.companion.SongItemClean
 
 /** Lightweight playlist signature; deliberately contains no player or network state. */
 data class PlaylistDNA(

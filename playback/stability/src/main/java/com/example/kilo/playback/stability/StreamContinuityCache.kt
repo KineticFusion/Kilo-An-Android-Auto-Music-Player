@@ -8,6 +8,7 @@ import androidx.media3.common.Player
 import com.example.kilo.observability.PlaybackProfiler
 import com.example.kilo.playbackcache.AudioSegmentCache
 import com.example.kilo.streaming.AudioCache
+import com.example.kilo.streaming.RangeTracker
 import com.example.kilo.streaming.StreamInfo
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ConcurrentHashMap
@@ -87,7 +88,7 @@ object StreamContinuityCache {
         bufferedMs: Long,
         source: StreamInfo
     ) {
-        if (trackId.isBlank() || trackId.startsWith("radio:")) return
+        if (trackId.isBlank() || trackId.startsWith("radio:") || bufferedMs >= PREFETCH_AHEAD_MS) return
         val now = System.currentTimeMillis()
         if (source.expiresAtEpochMs > 0L && source.expiresAtEpochMs - now <= EXPIRY_REFRESH_WINDOW_MS) {
             var shouldRefresh = false
@@ -133,8 +134,14 @@ object StreamContinuityCache {
                     } else source.requestHeaders
                     var cursor = start
                     var chunks = 0
+                    var bytesWarmed = 0L
                     while (cursor < boundedEnd && chunks < 12) {
                         val requested = minOf(PREFETCH_CHUNK_BYTES, boundedEnd - cursor)
+                        // No continuity-cache loops: skip ranges already fetched (no `bytes=0` churn).
+                        if (RangeTracker.isCovered(trackId, cursor, cursor + requested - 1L)) {
+                            cursor += requested
+                            continue
+                        }
                         val spec = DataSpec.Builder()
                             .setUri(Uri.parse(source.url))
                             .setKey(key)
@@ -144,17 +151,25 @@ object StreamContinuityCache {
                         val dataSource = AudioCache.dataSourceFactory(app, source.userAgent, headers).createDataSource()
                         CacheWriter(dataSource, spec, null, null).cache()
                         val newEnd = AudioSegmentCache.cachedBytes(cache, key, MAX_SCAN_BYTES)
-                        if (newEnd <= cursor) break
+                        // Mark only bytes actually cached, not the requested range.
+                        RangeTracker.markFetched(trackId, cursor, (newEnd - 1L).coerceAtLeast(cursor))
+                        if (newEnd <= cursor) {
+                            lastScheduledAt[trackId] = System.currentTimeMillis() + 15_000L
+                            break
+                        }
+                        bytesWarmed += (newEnd - cursor)
                         cursor = minOf(newEnd, boundedEnd)
                         chunks++
                     }
-                    PlaybackProfiler.record(
-                        "continuity_cache_warmed",
-                        trackId,
-                        "startByte=$start bytes=${(cursor - start).coerceAtLeast(0L)} bufferedMs=$bufferedMs " +
-                            "targetAheadMs=$PREFETCH_AHEAD_MS chunks=$chunks " +
-                            "durationMs=${android.os.SystemClock.elapsedRealtime() - startedAt}"
-                    )
+                    if (bytesWarmed > 0L) {
+                        PlaybackProfiler.record(
+                            "continuity_cache_warmed",
+                            trackId,
+                            "startByte=$start bytes=$bytesWarmed bufferedMs=$bufferedMs " +
+                                "targetAheadMs=$PREFETCH_AHEAD_MS chunks=$chunks " +
+                                "durationMs=${android.os.SystemClock.elapsedRealtime() - startedAt}"
+                        )
+                    }
                 } catch (error: Exception) {
                     PlaybackProfiler.record("continuity_cache_warm_failed", trackId, error.javaClass.simpleName)
                 } finally {

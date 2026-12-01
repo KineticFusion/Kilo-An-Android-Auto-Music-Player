@@ -3,6 +3,7 @@ package com.example.kilo
 import com.example.kilo.companion.CompanionProfile
 import com.example.kilo.companion.CompanionTrack
 import com.example.kilo.companion.ListeningEvent
+import com.example.kilo.companion.SongItemClean
 import com.example.kilo.profile.ListenerProfile
 
 /** Converts existing KILO state into local-only inputs for the v2.5 companion engines. */

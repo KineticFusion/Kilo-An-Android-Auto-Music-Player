@@ -64,7 +64,17 @@ class SpotifyAuth(private val context: Context) {
     }
 
     fun getSpDcCookie(): String? {
-        return prefs.getString(KEY_SP_DC, null)?.takeIf { it.isNotBlank() }
+        val saved = prefs.getString(KEY_SP_DC, null)?.takeIf { it.isNotBlank() }
+        if (saved != null) return saved
+        return runCatching {
+            val raw = android.webkit.CookieManager.getInstance().getCookie("https://open.spotify.com/").orEmpty()
+            raw.split(';')
+                .map { it.trim() }
+                .firstOrNull { it.startsWith("sp_dc=") && it.length > 6 }
+                ?.substringAfter("sp_dc=")
+                ?.takeIf { it.isNotBlank() }
+                ?.also { prefs.edit().putString(KEY_SP_DC, it).apply() }
+        }.getOrNull()
     }
 
     fun isLoggedIn(): Boolean {
@@ -96,6 +106,14 @@ class SpotifyAuth(private val context: Context) {
         cachedSession = session
         val json = kotlinx.serialization.json.Json.encodeToString(SpotifySession.serializer(), session)
         prefs.edit().putString(KEY_SESSION, json).apply()
+        val spDc = getSpDcCookie().orEmpty()
+        val cookieStr = if (spDc.isNotBlank()) "sp_dc=$spDc" else ""
+        HybridSourceRegistry.saveSpotifyWebSession(
+            context = context,
+            cookie = cookieStr,
+            accessToken = session.accessToken,
+            expiresAtMs = session.expiresAt
+        )
     }
 
     private suspend fun refreshSession(): SpotifySession? {
@@ -110,23 +128,110 @@ class SpotifyAuth(private val context: Context) {
     }
 
     private suspend fun exchangeSpDcForToken(spDc: String): SpotifySession? = withContext(Dispatchers.IO) {
-        try {
-            val url = URL("https://open.spotify.com/get_access_token?reason=transport&productType=web-player")
+        val direct = try {
+            val url = URL("https://open.spotify.com/get_access_token?reason=transport&productType=web_player")
             val connection = url.openConnection() as HttpURLConnection
             connection.requestMethod = "GET"
             connection.setRequestProperty("Cookie", "sp_dc=$spDc")
-            connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36")
+            connection.setRequestProperty(
+                "User-Agent",
+                "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+            )
+            connection.setRequestProperty("Accept", "application/json")
+            connection.setRequestProperty("Referer", "https://open.spotify.com/")
+            connection.setRequestProperty("Origin", "https://open.spotify.com")
+            connection.setRequestProperty("App-Platform", "WebPlayer")
             connection.connectTimeout = 10000
             connection.readTimeout = 15000
 
-            if (connection.responseCode !in 200..299) {
-                return@withContext null
-            }
-
-            val response = connection.inputStream.bufferedReader().use { it.readText() }
-            return@withContext parseAccessTokenResponse(response)
-        } catch (e: Exception) {
+            if (connection.responseCode in 200..299) {
+                val response = connection.inputStream.bufferedReader().use { it.readText() }
+                parseAccessTokenResponse(response)
+            } else null
+        } catch (_: Exception) {
             null
+        }
+        direct ?: fetchSessionViaHiddenWebView(spDc)
+    }
+
+    /**
+     * Prism SessionWeb architecture: loads open.spotify.com in a hidden WebView, intercepts
+     * open.spotify.com/api/token, and carries that request with the WebView's cookies/headers.
+     */
+    @android.annotation.SuppressLint("SetJavaScriptEnabled")
+    private suspend fun fetchSessionViaHiddenWebView(spDc: String): SpotifySession? {
+        val result = kotlinx.coroutines.CompletableDeferred<SpotifySession?>()
+        var web: android.webkit.WebView? = null
+        try {
+            withContext(Dispatchers.Main) {
+                val cm = android.webkit.CookieManager.getInstance()
+                cm.setAcceptCookie(true)
+                cm.setCookie("https://open.spotify.com", "sp_dc=$spDc; Path=/; Domain=.spotify.com; Secure; HttpOnly")
+                cm.flush()
+
+                val wv = android.webkit.WebView(context.applicationContext)
+                web = wv
+                wv.settings.javaScriptEnabled = true
+                wv.settings.domStorageEnabled = true
+                wv.settings.mediaPlaybackRequiresUserGesture = true
+                wv.settings.userAgentString = wv.settings.userAgentString
+                    .replace(Regex(";\\s*wv\\)"), ")")
+                    .replace(Regex("\\s*Version/\\d+(\\.\\d+)*"), "")
+                wv.webViewClient = object : android.webkit.WebViewClient() {
+                    override fun shouldInterceptRequest(
+                        view: android.webkit.WebView,
+                        request: android.webkit.WebResourceRequest
+                    ): android.webkit.WebResourceResponse? {
+                        val reqUrl = request.url?.toString().orEmpty()
+                        val host = request.url?.host.orEmpty().lowercase()
+                        val isSpotifyHost = host == "spotify.com" || host.endsWith(".spotify.com") ||
+                            host == "scdn.co" || host.endsWith(".scdn.co") ||
+                            host == "spotifycdn.com" || host.endsWith(".spotifycdn.com")
+                        if (!isSpotifyHost) {
+                            return android.webkit.WebResourceResponse(
+                                "text/plain", "utf-8", 204, "No Content",
+                                emptyMap(), java.io.ByteArrayInputStream(ByteArray(0))
+                            )
+                        }
+                        if (request.url?.host == "open.spotify.com" && request.url?.encodedPath == "/api/token") {
+                            if (!result.isCompleted) {
+                                val carried = runCatching {
+                                    val conn = URL(reqUrl).openConnection() as HttpURLConnection
+                                    conn.requestMethod = "GET"
+                                    request.requestHeaders?.forEach { (k, v) ->
+                                        if (!k.equals("Accept-Encoding", true) && !k.equals("Cookie", true)) {
+                                            conn.setRequestProperty(k, v)
+                                        }
+                                    }
+                                    val cookie = cm.getCookie(reqUrl).orEmpty().ifBlank { "sp_dc=$spDc" }
+                                    conn.setRequestProperty("Cookie", cookie)
+                                    conn.connectTimeout = 10000
+                                    conn.readTimeout = 15000
+                                    if (conn.responseCode in 200..299) {
+                                        val body = conn.inputStream.bufferedReader().use { it.readText() }
+                                        parseAccessTokenResponse(body)
+                                    } else null
+                                }.getOrNull()
+                                result.complete(carried)
+                            }
+                            return android.webkit.WebResourceResponse(
+                                "text/plain", "utf-8", 204, "No Content",
+                                emptyMap(), java.io.ByteArrayInputStream(ByteArray(0))
+                            )
+                        }
+                        return null
+                    }
+                }
+                wv.loadUrl("https://open.spotify.com/")
+            }
+            return kotlinx.coroutines.withTimeoutOrNull(25_000L) { result.await() }
+        } catch (_: Exception) {
+            return null
+        } finally {
+            withContext(Dispatchers.Main) {
+                web?.stopLoading()
+                web?.destroy()
+            }
         }
     }
 
@@ -134,6 +239,7 @@ class SpotifyAuth(private val context: Context) {
         try {
             val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
             val obj = json.decodeFromString<com.example.kilo.spotify.SpotifyAccessTokenResponse>(jsonString)
+            if (obj.accessToken.isBlank()) return null
             return SpotifySession(
                 accessToken = obj.accessToken,
                 tokenType = "Bearer",

@@ -1,7 +1,9 @@
 package com.example.kilo.spotify
 
 import android.content.Context
+import android.util.Log
 import com.example.kilo.spotify.SpotifyError
+import com.example.kilo.spotify.SpotifyException
 import com.example.kilo.spotify.SpotifyResult
 import com.example.kilo.spotify.SpotifySession
 import com.example.kilo.spotify.parser.SpotifyJsonParser
@@ -21,6 +23,21 @@ class SpotifyGraphqlClient(
     private val hashProvider = SpotifyHashProvider()
     private val hashDiscovery = SpotifyHashDiscovery()
     private val hashRefresher = SpotifyHashRefresher(this, hashProvider, hashDiscovery)
+
+    companion object {
+        const val TAG = "SpotifyGraphqlClient"
+
+        fun log(level: String, message: String) {
+            when (level) {
+                "V" -> Log.v(TAG, message)
+                "D" -> Log.d(TAG, message)
+                "I" -> Log.i(TAG, message)
+                "W" -> Log.w(TAG, message)
+                "E" -> Log.e(TAG, message)
+                else -> Log.d(TAG, message)
+            }
+        }
+    }
 
     suspend fun <T> executeGraphQL(
         operationName: String,
@@ -101,6 +118,71 @@ class SpotifyGraphqlClient(
     private suspend fun getClientToken(): String {
         // This would typically come from the session or a separate client token endpoint
         return sessionManager.getClientToken() ?: ""
+    }
+
+    // GraphQL POST for raw JSON response (used by Spotify API modules)
+    suspend fun graphqlPost(
+        operationName: String,
+        variables: org.json.JSONObject
+    ): org.json.JSONObject = withContext(Dispatchers.IO) {
+        val session = sessionManager.getValidSession()
+            ?: throw SpotifyException(401, "No valid session")
+
+        val hash = hashProvider.getHash(operationName)
+            ?: throw SpotifyException(500, "No hash for operation: $operationName")
+
+        val url = URL("https://api-partner.spotify.com/pathfinder/v1/query")
+        val connection = url.openConnection() as HttpURLConnection
+        connection.requestMethod = "POST"
+        connection.doOutput = true
+        connection.setRequestProperty("Authorization", "Bearer ${session.accessToken}")
+        connection.setRequestProperty("Content-Type", "application/json")
+        connection.setRequestProperty("Accept", "application/json")
+        connection.setRequestProperty("X-Spotify-Client-Token", getClientToken())
+        connection.connectTimeout = 10000
+        connection.readTimeout = 15000
+
+        val requestBody = buildRequestBody(operationName, variables.toMap(), hash)
+        connection.outputStream.use { it.write(requestBody.toByteArray()) }
+
+        val responseCode = connection.responseCode
+        val responseBody = connection.inputStream.bufferedReader().use { it.readText() }
+
+        if (responseCode !in 200..299) {
+            val error = SpotifyJsonParser.parseErrorResponse(responseBody)
+                ?: SpotifyError(status = responseCode, message = "HTTP $responseCode")
+            throw SpotifyException(responseCode, error.message ?: "HTTP $responseCode")
+        }
+
+        return@withContext org.json.JSONObject(responseBody)
+    }
+
+    private fun org.json.JSONObject.toMap(): Map<String, Any> {
+        val map = mutableMapOf<String, Any>()
+        val keys = this.keys()
+        while (keys.hasNext()) {
+            val key = keys.next() as String
+            val value = this.opt(key)
+            map[key] = when (value) {
+                is org.json.JSONObject -> value.toMap()
+                is org.json.JSONArray -> value.toList()
+                else -> value
+            }
+        }
+        return map
+    }
+
+    private fun org.json.JSONArray.toList(): List<Any> {
+        val list = mutableListOf<Any>()
+        for (i in 0 until this.length()) {
+            val value = this.opt(i)
+            list.add(when (value) {
+                is org.json.JSONObject -> value.toMap()
+                is org.json.JSONArray -> value.toList()
+                else -> value
+            })
+        }
+        return list
     }
 
     suspend fun refreshAllHashes(context: Context) = hashRefresher.refreshAllHashes(context)

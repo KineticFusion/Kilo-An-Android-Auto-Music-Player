@@ -2,7 +2,7 @@ package com.example.kilo.mood.preparation
 
 import android.content.Context
 import com.example.kilo.PlaybackPerformanceLayer
-import com.example.kilo.SongItemClean
+import com.example.kilo.companion.SongItemClean
 
 object MoodPreparationManager {
     fun prepare(context: Context, mood: String, songs: List<SongItemClean>) {

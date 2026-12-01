@@ -29,9 +29,13 @@ object PlaybackSleepTimer {
 
     private var player: Player? = null
     private var timerJob: Job? = null
+    private var preFadeVolume: Float? = null
     private var ignoredTransitionMediaId: String? = null
     private var stoppedTransitionMediaId: String? = null
     private var stoppedTransitionAtMs: Long = 0L
+
+    private const val FADE_OUT_MS = 8_000L
+    private const val FADE_STEPS = 20
 
     private val playerListener = object : Player.Listener {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -74,17 +78,44 @@ object PlaybackSleepTimer {
                 _state.value = PlaybackSleepTimerState()
                 return
             }
-            val deadline = SystemClock.elapsedRealtime() + safeMinutes * 60_000L
+            val totalMs = safeMinutes * 60_000L
+            val deadline = SystemClock.elapsedRealtime() + totalMs
             _state.value = PlaybackSleepTimerState(
                 minutes = safeMinutes,
                 endsAtElapsedRealtimeMs = deadline,
                 setFromRadio = fromRadio
             )
             timerJob = scope.launch {
-                delay(safeMinutes * 60_000L)
+                val waitBeforeFadeMs = (totalMs - FADE_OUT_MS).coerceAtLeast(0L)
+                if (waitBeforeFadeMs > 0L) {
+                    delay(waitBeforeFadeMs)
+                }
+                val fadeDurationMs = (totalMs - waitBeforeFadeMs).coerceAtLeast(0L)
+                val p = synchronized(lock) {
+                    if (_state.value.endsAtElapsedRealtimeMs != deadline) return@launch
+                    val active = player
+                    if (active != null && preFadeVolume == null) {
+                        preFadeVolume = active.volume.coerceIn(0f, 1f)
+                    }
+                    active
+                }
+                val startVol = preFadeVolume ?: 1f
+                if (p != null && fadeDurationMs > 0L && startVol > 0.01f) {
+                    val stepDelay = (fadeDurationMs / FADE_STEPS).coerceAtLeast(50L)
+                    for (step in 1..FADE_STEPS) {
+                        delay(stepDelay)
+                        val shouldStop = synchronized(lock) { _state.value.endsAtElapsedRealtimeMs != deadline }
+                        if (shouldStop) return@launch
+                        val fraction = 1f - (step.toFloat() / FADE_STEPS.toFloat())
+                        p.volume = (startVol * fraction).coerceIn(0f, 1f)
+                    }
+                } else if (fadeDurationMs > 0L) {
+                    delay(fadeDurationMs)
+                }
                 synchronized(lock) {
                     if (_state.value.endsAtElapsedRealtimeMs != deadline) return@synchronized
                     player?.pause()
+                    restoreVolumeLocked()
                     clearLocked()
                 }
             }
@@ -116,7 +147,16 @@ object PlaybackSleepTimer {
     }
 
     fun cancel() {
-        synchronized(lock) { clearLocked() }
+        synchronized(lock) {
+            restoreVolumeLocked()
+            clearLocked()
+        }
+    }
+
+    private fun restoreVolumeLocked() {
+        val saved = preFadeVolume ?: return
+        preFadeVolume = null
+        player?.volume = saved.coerceIn(0f, 1f)
     }
 
     fun finishAfterTrackIfNeeded(nextMediaId: String, acknowledgeStop: Boolean = false): Boolean {

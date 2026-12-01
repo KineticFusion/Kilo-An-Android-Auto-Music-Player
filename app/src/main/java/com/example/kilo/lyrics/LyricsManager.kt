@@ -2,7 +2,7 @@ package com.example.kilo.lyrics
 
 import android.content.Context
 import android.util.Log
-import com.example.kilo.SongItemClean
+import com.example.kilo.companion.SongItemClean
 import com.example.kilo.lyrics.models.Lyrics
 import com.example.kilo.lyrics.models.LyricsLine
 import com.example.kilo.lyrics.models.LyricsMetadata

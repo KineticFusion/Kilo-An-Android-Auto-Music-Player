@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Kilo Night-Blue Adaptive Icon
+  Foreground layer for adaptive icon (API 26+)
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Kilo "K" letterform - main vertical stroke -->
+    <path
+        android:pathData="M38,30 L38,78"
+        android:strokeColor="#6B9BFF"
+        android:strokeWidth="7"
+        android:strokeLineCap="round" />
+
+    <!-- Kilo "K" letterform - upper diagonal -->
+    <path
+        android:pathData="M38,42 L58,30"
+        android:strokeColor="#6B9BFF"
+        android:strokeWidth="7"
+        android:strokeLineCap="round" />
+
+    <!-- Kilo "K" letterform - lower diagonal -->
+    <path
+        android:pathData="M38,42 L58,54"
+        android:strokeColor="#6B9BFF"
+        android:strokeWidth="7"
+        android:strokeLineCap="round" />
+
+    <!-- Accent highlight on vertical stroke -->
+    <path
+        android:pathData="M38,30 L38,50"
+        android:strokeColor="#9BC1FF"
+        android:strokeWidth="2.5"
+        android:strokeLineCap="round" />
+
+    <!-- Accent highlight on upper diagonal -->
+    <path
+        android:pathData="M38,42 L48,36"
+        android:strokeColor="#9BC1FF"
+        android:strokeWidth="2.5"
+        android:strokeLineCap="round" />
+
+    <!-- Accent highlight on lower diagonal -->
+    <path
+        android:pathData="M38,42 L48,48"
+        android:strokeColor="#9BC1FF"
+        android:strokeWidth="2.5"
+        android:strokeLineCap="round" />
+
+    <!-- Subtle sparkle/glint effect -->
+    <path
+        android:pathData="M62,28 L66,24 M64,22 L64,30"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round" />
+
+    <path
+        android:pathData="M70,40 L73,37 M71.5,36 L71.5,41"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1"
+        android:strokeLineCap="round" />
+
+    <!-- Bottom accent dot -->
+    <path
+        android:pathData="M 50.5,82 a 3.5,3.5 0 1,0 7,0 a 3.5,3.5 0 1,0 -7,0"
+        android:fillColor="#7C5CFF" />
+
+</vector>

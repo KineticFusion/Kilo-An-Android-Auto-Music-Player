@@ -19,3 +19,5 @@ local.properties
 Password/
 *.jks
 *.keystore
+
+android-sdk/

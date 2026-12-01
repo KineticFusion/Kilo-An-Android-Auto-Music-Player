@@ -1,7 +1,7 @@
 package com.example.kilo.voice.discovery
 
 import com.example.kilo.MainViewModel
-import com.example.kilo.ScreenNav
+import com.example.kilo.models.ScreenNav
 import com.example.kilo.voice.domain.VoiceCommand
 import com.example.kilo.voice.domain.VoiceIntent
 

@@ -1,6 +1,6 @@
 package com.example.kilo.playback.crossfade
 
-import com.example.kilo.SongItemClean
+import com.example.kilo.companion.SongItemClean
 
 enum class TransitionMode { GAPLESS, CROSSFADE, NATURAL }
 

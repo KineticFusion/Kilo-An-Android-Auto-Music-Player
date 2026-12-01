@@ -1,6 +1,6 @@
 package com.example.kilo.discovery.continuation
 
-import com.example.kilo.SongItemClean
+import com.example.kilo.companion.SongItemClean
 import com.example.kilo.discovery.discoveryKey
 
 /** Session-level guard prevents duplicate appends when Media3 reports adjacent transitions. */

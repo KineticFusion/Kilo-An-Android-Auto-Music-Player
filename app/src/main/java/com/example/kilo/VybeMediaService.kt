@@ -1,4 +1,4 @@
-@file:androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+﻿@file:androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 
 package com.example.kilo
 
@@ -18,6 +18,13 @@ import com.example.kilo.androidauto.ArtworkCacheManager
 import com.example.kilo.androidauto.BrowsePreloadEngine
 import com.example.kilo.androidauto.ConnectionReliabilityManager
 import com.example.kilo.androidauto.R as AndroidAutoR
+import com.example.kilo.companion.SongItemClean
+import com.example.kilo.LosslessSource
+import com.example.kilo.models.HomeShelf
+import com.example.kilo.models.SavedPlaylist
+import com.example.kilo.playback.media.toSong
+import com.example.kilo.PlaybackRepository
+import com.example.kilo.streaming.StreamResolverProvider
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -102,6 +109,11 @@ import com.example.kilo.networkmonitor.NetworkGrade
 import com.example.kilo.networkmonitor.NetworkHealthMonitor
 import com.example.kilo.search.preparation.SearchWarmupEngine
 import com.example.kilo.mood.preparation.MoodWarmupEngine
+import com.example.kilo.karaoke.Sing
+import com.example.kilo.karaoke.SingDsp
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -328,9 +340,10 @@ private class SpotifySessionPlayer(
 @androidx.media3.common.util.UnstableApi
 fun SongItemClean.toMediaItem(): MediaItem {
     val vid = videoId.ifEmpty { id }
+    val localDirectUri = audioUrl.takeIf { it.startsWith("content://") || it.startsWith("file://") }
     LosslessSource.register(this, vid)
     PlaybackRepository.remember(this)
-    val fingerprint = listOf(title, artist, album, durationMs.toString(), coverUrl).joinToString("\u001f")
+    val fingerprint = listOf(title, artist, album, durationMs.toString(), coverUrl, localDirectUri.orEmpty()).joinToString("\u001f")
     PlaybackRepository.mediaItem(vid, fingerprint)?.let { return it }
     val item = MediaItemCache.getOrCreate(vid, fingerprint) {
         PlaybackMetrics.onMediaItemCreated(vid)
@@ -348,7 +361,7 @@ fun SongItemClean.toMediaItem(): MediaItem {
         }
         MediaItem.Builder()
             .setMediaId(vid)
-            .setUri("vybe://stream/$vid")
+            .setUri(localDirectUri?.let(Uri::parse) ?: Uri.parse("vybe://stream/$vid"))
             .setMediaMetadata(meta.build())
             .build()
     }
@@ -356,7 +369,7 @@ fun SongItemClean.toMediaItem(): MediaItem {
     return item
 }
 
-fun MediaItem.toSong(idx: Int = 0): SongItemClean {
+public fun MediaItem.toSong(idx: Int = 0): SongItemClean {
     val md = mediaMetadata
     val isRadio = mediaId.startsWith("radio:")
     val title = md.title?.toString() ?: "Unknown"
@@ -409,109 +422,6 @@ private fun <T> List<T>.pageSafely(page: Int, pageSize: Int): List<T> {
     if (from >= size) return emptyList()
     val to = minOf(from + effectivePageSize.toLong(), size.toLong()).toInt()
     return subList(from.toInt(), to)
-}
-
-object Favorites {
-    private var prefs: SharedPreferences? = null
-    private var cache = JSONObject()
-    private val listeners = CopyOnWriteArrayList<() -> Unit>()
-
-    @Synchronized
-    fun init(ctx: Context) {
-        if (prefs != null) return
-        val p = ctx.applicationContext.getSharedPreferences("vybe_prefs", Context.MODE_PRIVATE)
-        prefs = p
-        cache = try {
-            JSONObject(p.getString("favorites", "{}") ?: "{}")
-        } catch (_: Exception) {
-            JSONObject()
-        }
-    }
-
-    fun addListener(l: () -> Unit) { listeners.add(l) }
-    fun removeListener(l: () -> Unit) { listeners.remove(l) }
-
-    @Synchronized
-    fun clearForFirstUpdate() {
-        cache = JSONObject()
-        prefs?.edit()?.remove("favorites")?.apply()
-        listeners.forEach { it() }
-    }
-
-    @Synchronized
-    fun ids(): Set<String> = cache.keys().asSequence().toSet()
-
-    @Synchronized
-    fun isLiked(id: String): Boolean = cache.has(id)
-
-    fun toggle(song: SongItemClean) {
-        val id = song.videoId.ifEmpty { song.id }
-        synchronized(this) {
-            if (cache.has(id)) {
-                cache.remove(id)
-            } else {
-                cache.put(
-                    id,
-                    JSONObject()
-                        .put("t", song.title)
-                        .put("a", song.artist)
-                        .put("c", song.coverUrl)
-                        .put("d", song.durationMs)
-                        .put("ts", System.currentTimeMillis())
-                )
-            }
-            prefs?.edit()?.putString("favorites", cache.toString())?.apply()
-        }
-        listeners.forEach { it() }
-    }
-
-    /** Adds a batch of songs with one persistence write and one listener refresh. */
-    fun addAll(songs: Collection<SongItemClean>): Int {
-        var added = 0
-        synchronized(this) {
-            songs.forEach { song ->
-                val id = song.videoId.ifEmpty { song.id }
-                if (id.isNotBlank() && !cache.has(id)) {
-                    cache.put(
-                        id,
-                        JSONObject()
-                            .put("t", song.title)
-                            .put("a", song.artist)
-                            .put("c", song.coverUrl)
-                            .put("d", song.durationMs)
-                            .put("ts", System.currentTimeMillis())
-                    )
-                    added++
-                }
-            }
-            if (added > 0) prefs?.edit()?.putString("favorites", cache.toString())?.apply()
-        }
-        if (added > 0) listeners.forEach { it() }
-        return added
-    }
-
-    @Synchronized
-    fun songs(): List<SongItemClean> {
-        val out = mutableListOf<Pair<Long, SongItemClean>>()
-        val keys = cache.keys()
-        while (keys.hasNext()) {
-            val k = keys.next()
-            val o = cache.optJSONObject(k) ?: continue
-            out += Pair(
-                o.optLong("ts"),
-                SongItemClean(
-                    id = k,
-                    videoId = k,
-                    title = o.optString("t"),
-                    artist = o.optString("a"),
-                    album = "YouTube Music",
-                    coverUrl = o.optString("c"),
-                    durationMs = o.optLong("d", 210000L)
-                )
-            )
-        }
-        return out.sortedByDescending { it.first }.map { it.second }
-    }
 }
 
 object SessionStore {
@@ -844,6 +754,9 @@ object PlayerHolder {
         val meter = DefaultBandwidthMeter.Builder(app).build()
         bandwidthMeter = meter
         val http = StreamRequestPolicy.httpFactory()
+            .setConnectTimeoutMs(10_000)
+            .setReadTimeoutMs(10_000)
+            .setAllowCrossProtocolRedirects(true)
             .setTransferListener(object : TransferListener {
                 override fun onTransferInitializing(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
                 override fun onTransferStart(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {
@@ -863,18 +776,10 @@ object PlayerHolder {
                 override fun onBytesTransferred(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean, bytesTransferred: Int) = Unit
                 override fun onTransferEnd(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
             })
-        StreamRecoveryDataSourceFactory.install(
-            streamForRequest = ::streamForDataSpec,
-            resolveAlternative = { spec, failed -> resolveAlternativeForDataSource(app, spec, failed) },
-            reportFailure = { stream, status -> FastStream.reportPlaybackFailure(stream, status) },
-            onAlternativesExhausted = { spec -> markSourceAlternativesExhausted(spec) }
-        )
-        val playbackHttp = StreamRecoveryDataSourceFactory.wrap(http, "player")
-
         val cachedFactory = CacheDataSource.Factory()
             .setCache(AudioCache.get(app))
             .setUpstreamDataSourceFactory(
-                DefaultDataSource.Factory(app, playbackHttp)
+                DefaultDataSource.Factory(app, http)
             )
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
 
@@ -893,16 +798,33 @@ object PlayerHolder {
                 .setLoadErrorHandlingPolicy(PlaybackLoadErrorPolicy())
         }
 
+        val buildKaraokeRenderersFactory = {
+            object : DefaultRenderersFactory(app) {
+                override fun buildAudioSink(
+                    context: Context,
+                    enableFloatOutput: Boolean,
+                    enableAudioTrackPlaybackParams: Boolean
+                ): AudioSink {
+                    val karaokeProcessor = Sing.getInstance(app).getKaraokeAudioProcessor()
+                    return DefaultAudioSink.Builder(context)
+                        .setAudioProcessors(arrayOf(karaokeProcessor))
+                        .setEnableFloatOutput(enableFloatOutput)
+                        .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                        .build()
+                }
+            }.setExtensionRendererMode(androidx.media3.exoplayer.DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+        }
+
         val p = ExoPlayer.Builder(app)
             .setBandwidthMeter(meter)
             .setLoadControl(
                 DefaultLoadControl.Builder()
-                    // Optimized for faster startup: smaller initial buffer, larger rebuffer
-                    // minBuffer: 15s (was 30s), maxBuffer: 60s (was 90s)
-                    // bufferForPlayback: 1s (was 1.5s) - start audio sooner
-                    // bufferForPlaybackAfterRebuffer: 3s (was 5s) - faster recovery
-                    .setBufferDurationsMs(15_000, 60_000, 1_000, 3_000)
-                    // Prioritize audio quality over buffer size
+                    .setBufferDurationsMs(
+                        /* minBufferMs = */ 15_000,
+                        /* maxBufferMs = */ 50_000,
+                        /* bufferForPlaybackMs = */ 500,
+                        /* bufferForPlaybackAfterRebufferMs = */ 1_000
+                    )
                     .setTargetBufferBytes(-1)
                     .setPrioritizeTimeOverSizeThresholds(true)
                     .build()
@@ -911,18 +833,15 @@ object PlayerHolder {
             .setAudioAttributes(audioAttributes, handleCallAudioFocus)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
-            // Enable high-quality audio rendering
-            .setRenderersFactory(
-                androidx.media3.exoplayer.DefaultRenderersFactory(app)
-                    .setExtensionRendererMode(androidx.media3.exoplayer.DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
-            )
+            // Enable high-quality audio rendering with Mid-Side vocal removal processor for karaoke
+            .setRenderersFactory(buildKaraokeRenderersFactory())
             .build()
         standbyPlayerFactory = {
             ExoPlayer.Builder(app)
                 .setBandwidthMeter(meter)
                 .setLoadControl(
                     DefaultLoadControl.Builder()
-                        .setBufferDurationsMs(15_000, 60_000, 1_000, 3_000)
+                        .setBufferDurationsMs(15_000, 50_000, 500, 1_000)
                         .setTargetBufferBytes(-1)
                         .setPrioritizeTimeOverSizeThresholds(true)
                         .build()
@@ -933,14 +852,13 @@ object PlayerHolder {
                 .setAudioAttributes(audioAttributes, false)
                 .setHandleAudioBecomingNoisy(false)
                 .setWakeMode(C.WAKE_MODE_NONE)
-                .setRenderersFactory(
-                    androidx.media3.exoplayer.DefaultRenderersFactory(app)
-                        .setExtensionRendererMode(androidx.media3.exoplayer.DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
-                )
+                .setRenderersFactory(buildKaraokeRenderersFactory())
                 .build()
         }
         p.setPlaybackSpeed(playbackPreferences.getFloat("playback_speed", 1f).coerceIn(0.5f, 2f))
         p.setSkipSilenceEnabled(playbackPreferences.getBoolean("skip_silence_enabled", false))
+        // Kilo Phase-4 QoL/niche: SponsorBlock + A-B loop + Stats-for-Nerds (unlimited playback length).
+        com.example.kilo.qol.KiloQolPlayer.install(p)
         p.repeatMode = if (playbackPreferences.getBoolean("repeat_current_track", false)) {
             Player.REPEAT_MODE_ONE
         } else {
@@ -948,7 +866,58 @@ object PlayerHolder {
         }
 
         val genomeRefillPending = AtomicBoolean(false)
+        val autoRefillPending = AtomicBoolean(false)
         val positionHandler = Handler(Looper.getMainLooper())
+
+        fun triggerAutoplayRefill(p: Player, seedId: String, playWhenAdded: Boolean = false) {
+            if (seedId.isBlank() || seedId.startsWith("radio:")) return
+            if (!autoRefillPending.compareAndSet(false, true)) return
+            val existingIds = buildSet {
+                for (i in 0 until p.mediaItemCount) {
+                    add(p.getMediaItemAt(i).mediaId)
+                }
+                addAll(unavailableTrackIds)
+            }
+            bgPool.execute {
+                try {
+                    val radioSongs = runCatching { YtRepo.fetchRadioContinuation(seedId) }.getOrDefault(emptyList())
+                    val fallbackPool = if (radioSongs.isEmpty()) {
+                        (Favorites.songs() + SessionStore.recentSongs()).shuffled()
+                    } else emptyList()
+                    val refillItems = (radioSongs + fallbackPool)
+                        .asSequence()
+                        .filter { it.videoId.isNotBlank() || it.id.isNotBlank() }
+                        .distinctBy { it.videoId.ifBlank { it.id } }
+                        .filterNot { it.videoId in existingIds || it.id in existingIds }
+                        .take(15)
+                        .onEach { PlaybackRepository.remember(it) }
+                        .map { it.toMediaItem() }
+                        .mapNotNull { AndroidAutoPlaybackBridge.validate(it, "autoplay_refill") }
+                        .toList()
+                    positionHandler.post {
+                        try {
+                            if (refillItems.isNotEmpty()) {
+                                val insertStart = p.mediaItemCount
+                                p.addMediaItems(refillItems)
+                                PlaybackCommandLedger.recordQueueMutation(p, "autoplay", "android_auto_refill")
+                                Log.i("KiloPlayback", "autoplayRefill added=${refillItems.size} total=${p.mediaItemCount}")
+                                if (playWhenAdded && insertStart < p.mediaItemCount) {
+                                    MediaSourceAudit.beforeMutation("prepare:autoplay_refill", p, seedId)
+                                    p.seekTo(insertStart, 0L)
+                                    p.prepare()
+                                    p.play()
+                                }
+                            }
+                        } finally {
+                            autoRefillPending.set(false)
+                        }
+                    }
+                } catch (t: Throwable) {
+                    autoRefillPending.set(false)
+                    Log.w("KiloPlayback", "autoplayRefill failed for seed=$seedId", t)
+                }
+            }
+        }
         val positionSampler = object : Runnable {
             override fun run() {
                 // Crossfade tick is now handled by CrossfadeOrchestrator's internal coroutine
@@ -1060,6 +1029,12 @@ object PlayerHolder {
                         scheduleUnexpectedIdleRecovery(p, id, positionHandler, previousPlaybackState)
                     }
                 }
+                if (playbackState == Player.STATE_ENDED && (p.playWhenReady || lastPlayIntent)) {
+                    val endedId = p.currentMediaItem?.mediaId.orEmpty()
+                    if (endedId.isNotBlank() && !endedId.startsWith("radio:")) {
+                        triggerAutoplayRefill(p, endedId, playWhenAdded = true)
+                    }
+                }
             }
 
             override fun onPositionDiscontinuity(
@@ -1069,6 +1044,8 @@ object PlayerHolder {
             ) {
                 if (reason == Player.DISCONTINUITY_REASON_SEEK) {
                     p.currentMediaItem?.mediaId?.let { lastKnownPositionMs[it] = newPosition.positionMs.coerceAtLeast(0L) }
+                    val sampleIdx = (newPosition.positionMs.coerceAtLeast(0L) * 44100L) / 1000L
+                    com.example.kilo.karaoke.BackgroundVocalStripper.updatePrioritySampleIndex(sampleIdx)
                 }
                 Log.i(
                     "KiloPlayback",
@@ -1086,6 +1063,7 @@ object PlayerHolder {
             }
 
             override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
+                Sing.getInstance(app).getKaraokeAudioProcessor().timelineChanged(timeline)
                 Log.i("KiloPlayback", "timelineChanged reason=$reason windows=${timeline.windowCount} periods=${timeline.periodCount}")
             }
 
@@ -1109,7 +1087,7 @@ object PlayerHolder {
                     }
                 }
                 val transitionId = mediaItem?.mediaId.orEmpty()
-                val sessionSong = transitionId.takeIf { it.isNotBlank() }?.let(PlaybackRepository::song)
+                val sessionSong: SongItemClean? = transitionId.takeIf { it.isNotBlank() }?.let { PlaybackRepository.song(it) }
                 val sessionTrackId = sessionSong?.id ?: transitionId
                 if (GenomeXRecommendationEngine.hasRefillPool(app)) {
                     if (GenomeXRecommendationEngine.belongsToActiveSession(app, sessionTrackId)) {
@@ -1127,9 +1105,9 @@ object PlayerHolder {
                             bgPool.execute {
                                 try {
                                     val refillIds = GenomeXRecommendationEngine.refill(app)
-                                    val refillItems = refillIds.mapNotNull(PlaybackRepository::song)
-                                        .distinctBy { it.videoId.ifBlank { it.id } }
-                                        .map(SongItemClean::toMediaItem)
+                                    val refillItems = refillIds.mapNotNull { PlaybackRepository.song(it) }
+                                        .distinctBy { it -> it.videoId.ifBlank { it.id } }
+                                        .map { it -> it.toMediaItem() }
                                     positionHandler.post {
                                         try {
                                             if (refillItems.isNotEmpty() &&
@@ -1153,6 +1131,15 @@ object PlayerHolder {
                         }
                     } else {
                         GenomeXRecommendationEngine.endSession(app)
+                        val refillAt = (p.mediaItemCount - 3).coerceAtLeast(0)
+                        if (p.mediaItemCount > 0 && p.currentMediaItemIndex >= refillAt) {
+                            triggerAutoplayRefill(p, transitionId)
+                        }
+                    }
+                } else {
+                    val refillAt = (p.mediaItemCount - 3).coerceAtLeast(0)
+                    if (p.mediaItemCount > 0 && p.currentMediaItemIndex >= refillAt) {
+                        triggerAutoplayRefill(p, transitionId)
                     }
                 }
                 SessionStore.save(p)
@@ -1290,7 +1277,7 @@ object PlayerHolder {
                 }
                 if (streamUnavailable || hardClientHttp || rejectedFallbacksExhausted || retryDelay == null) {
                     val confirmedPermanent = streamUnavailable || hardClientHttp || rejectedFallbacksExhausted
-                    if (!confirmedPermanent) {
+                    if (!confirmedPermanent && !networkHealthyForSkip()) {
                         retryAttempts.remove(id)
                         RecoveryCoordinator.markFailed(id, "soft_failure_waiting_for_source_or_network:$errorCategory")
                         Log.w(
@@ -1299,6 +1286,8 @@ object PlayerHolder {
                                 "alternativesExhausted=${exhaustedSourceIds.contains(id)} " +
                                 "network=${NetworkHealthMonitor.snapshot().grade}"
                         )
+                        p.playWhenReady = false
+                        p.stop()
                         return
                     }
                     unavailableTrackIds.add(id)
@@ -1312,18 +1301,21 @@ object PlayerHolder {
                     if (nextIndex != null) {
                         Log.w(
                             "KiloPlayback",
-                            "Skipping confirmed unavailable source id=$id category=$errorCategory; " +
-                                "continuing at queue index=$nextIndex"
+                            "Skipping failed source id=$id category=$errorCategory; continuing at queue index=$nextIndex"
                         )
                         RecoveryCoordinator.markFailed(id, "${errorCategory}_skipped_after_fallback_exhaustion")
                         MediaSourceAudit.beforeMutation("prepare:skip_unavailable", p, id)
                         p.seekTo(nextIndex, 0L)
                         p.prepare()
                         if (shouldResume) p.play()
+                    } else if (!id.startsWith("radio:") && networkHealthyForSkip()) {
+                        Log.w("KiloPlayback", "End of queue after source error id=$id; refilling autoplay")
+                        triggerAutoplayRefill(p, id, playWhenAdded = shouldResume)
                     } else {
-                        Log.e("KiloPlayback", "No other playable queue item after confirmed unavailable source id=$id")
+                        Log.e("KiloPlayback", "No other playable queue item after source error id=$id")
                         RecoveryCoordinator.markFailed(id, "unavailable_stream_and_no_queue_candidate")
-                        p.pause()
+                        p.playWhenReady = false
+                        p.stop()
                     }
                     return
                 }
@@ -1680,7 +1672,8 @@ object PlayerHolder {
         else -> "other"
     }
 
-    private fun invalidateStreamSource(videoId: String) {
+    private fun invalidateStreamSource(videoId: String, refused: Boolean = true) {
+        StreamResolverProvider.get()?.invalidate(videoId, refused = refused)
         PlaybackRepository.invalidateResolvedStream(videoId)
         LosslessSource.invalidate(videoId)
         FastStream.invalidate(videoId)
@@ -1723,10 +1716,16 @@ object PlayerHolder {
     ): StreamInfo? {
         val mediaId = mediaIdFromDataSpec(dataSpec) ?: return null
         val rejected = failed.copy(videoId = mediaId, url = dataSpec.uri.toString())
+        val failedClient = Uri.parse(rejected.url).getQueryParameter("c").orEmpty().ifBlank { rejected.clientId }
+        YtRepo.invalidateStream(mediaId)
         val replacement = runCatching {
             FastStream.resolveAlternative(
                 videoId = mediaId,
-                fallback = { id -> YtRepo.fetchStream(id) },
+                fallback = { id ->
+                    StreamResolverProvider.get()?.let { resolver ->
+                        runCatching { resolver.resolveFresh(id, excludeClient = failedClient) }.getOrNull()
+                    } ?: YtRepo.fetchStream(id)
+                },
                 context = ctx.applicationContext,
                 failed = rejected,
                 preferredItag = rejected.itag.takeIf { it > 0 }?.toString()
@@ -1751,7 +1750,7 @@ object PlayerHolder {
         val sameContainer = rejected.mime.isNotBlank() && current.mime.isNotBlank() &&
             rejected.mime.substringBefore(';').equals(current.mime.substringBefore(';'), ignoreCase = true)
         val sameFormat = sameContainer || (rejectedItag != null && rejectedItag == replacementItag)
-        if (!sameFormat) {
+        if (!sameFormat && dataSpec.position > 0L) {
             sourceFormatChangePending.add(mediaId)
             Log.i(
                 "KiloPlayback",
@@ -1776,11 +1775,14 @@ object PlayerHolder {
      */
     fun refreshRejectedStreamSource(dataSpec: DataSpec): String? {
         val videoId = mediaIdFromDataSpec(dataSpec) ?: return null
+        StreamResolverProvider.get()?.invalidate(videoId, refused = true)
+        PlaybackRepository.invalidateResolvedStream(videoId)
+        FastStream.invalidate(videoId)
         Log.i(
             "KiloPlayback",
             "rejectedSourceLoadFailed id=$videoId alternativesExhausted=${exhaustedSourceIds.contains(videoId)} " +
                 "formatChangePending=${sourceFormatChangePending.contains(videoId)} position=${dataSpec.position}; " +
-                "keeping last known lease for same-item rebuild"
+                "evicted cached URL for client fallback"
         )
         return videoId
     }
@@ -1793,20 +1795,15 @@ object PlayerHolder {
     ): StreamInfo? {
         StreamRequestDiagnostics.enabled = BuildConfig.DEBUG
         if (forceRefresh) {
-            // Bypass provider URL caches, but retain the repository's current valid lease
-            // until the replacement has been fully resolved and validated.
+            StreamResolverProvider.get()?.invalidate(videoId, refused = false)
             LosslessSource.invalidateForRefresh(videoId)
             FastStream.invalidateForRefresh(videoId)
         }
-        // Prefer the repository's already-resolved stream for this loaded track. It is
-        // process-local and expiry-checked, so the existing resolver remains the fallback.
         val repositoryCandidate = if (forceRefresh) null else PlaybackRepository.resolvedStream(videoId)
         val repositoryHit = repositoryCandidate?.takeIf(FastStream::validate)
         if (repositoryCandidate != null && repositoryHit == null) {
             Log.w("KiloPlayback", "cached stream URL rejected id=$videoId; resolving a fresh source")
-            PlaybackRepository.invalidateResolvedStream(videoId)
-            LosslessSource.invalidate(videoId)
-            FastStream.invalidate(videoId)
+            invalidateStreamSource(videoId, refused = true)
         }
         val cacheHit = repositoryHit != null || (!forceRefresh && ResolvedTrackCache.peek(videoId) != null)
         PlaybackMetrics.onResolverStarted(videoId, cacheHit)
@@ -1816,24 +1813,11 @@ object PlayerHolder {
             PlaybackWarmupManager.onResolverReady()
             return cached
         }
-        val losslessQuality = AudioQualityPreset.fromPreference(
-            ctx.getSharedPreferences("vybe_app_settings", Context.MODE_PRIVATE)
-                .getString("streaming_quality", "Auto")
-        ).sourceValue
-        val resolver = StreamResolver(listOf(
-            StreamSource { id ->
-                val candidate = LosslessSource.peek(id) ?: LosslessSource.resolve(ctx, id, losslessQuality)
-                if (candidate == null || FastStream.validate(candidate)) candidate
-                else {
-                    Log.w("KiloPlayback", "lossless stream URL rejected id=$id; trying existing fallback")
-                    LosslessSource.invalidate(id)
-                    null
-                }
-            },
-            StreamSource { id -> FastStream.get(id, { YtRepo.fetchStream(it) }, ctx, preferredItag) }
-        ))
+        // Use YtRepo.fetchStream (NewPipeExtractor) first for instant (< 200 ms) stream resolution,
+        // with Prism's StreamResolver pipeline as fallback.
         val info = try {
-            resolver.resolve(videoId)
+            YtRepo.fetchStream(videoId)
+                ?: runCatching { StreamResolverProvider.getOrCreate(ctx).resolve(videoId) }.getOrNull()
         } catch (error: Throwable) {
             PlaybackMetrics.onResolverFinished(videoId, startedAt, null, error.message)
             PlaybackWarmupManager.onResolverReady()
@@ -1879,7 +1863,7 @@ object PlayerHolder {
         return spec.buildUpon()
             .setUri(Uri.parse(info.url))
             .setKey(AudioCache.keyFor(videoId, info.url))
-            .setHttpRequestHeaders(spec.httpRequestHeaders + StreamRequestPolicy.headers(info))
+            .setHttpRequestHeaders(spec.httpRequestHeaders + info.requestHeaders + StreamRequestPolicy.headers(info))
             .build()
     }
 
@@ -1907,6 +1891,9 @@ class VybeMediaService : MediaLibraryService() {
     private var lyricsSessionPlayer: AndroidAutoLyricsSessionPlayer? = null
     private var spotifySessionPlayer: SpotifySessionPlayer? = null
     private val spotifyMetadataHolder = SpotifyMetadataHolder()
+    private val shuffleCommand = SessionCommand("com.example.kilo.SHUFFLE_TOGGLE", Bundle.EMPTY)
+    private val repeatCommand = SessionCommand("com.example.kilo.REPEAT_CYCLE", Bundle.EMPTY)
+    private val radioCommand = SessionCommand("com.example.kilo.START_RADIO", Bundle.EMPTY)
     private var lyricMediaId: String? = null
     private var lyricLines: List<LyricLine> = emptyList()
     private val io = Executors.newCachedThreadPool()
@@ -1949,9 +1936,24 @@ class VybeMediaService : MediaLibraryService() {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             DriveRecapStore.mediaItemTransition(mediaItem, reason, session?.player?.isPlaying == true)
             currentTrackSnapshot = mediaItem
-            updateAndroidAutoLyricLine(mediaItem, session?.player?.currentPosition ?: 0L)
+            val posMs = session?.player?.currentPosition?.coerceAtLeast(0L) ?: 0L
+            Sing.getInstance(this@VybeMediaService).apply {
+                onTrackChange(mediaItem?.mediaId, posMs * 1000L)
+                getKaraokeAudioProcessor().setTrackContext(mediaItem?.mediaId, posMs)
+            }
+            updateAndroidAutoLyricLine(mediaItem, posMs)
             updateLayout()
             postPlaybackNotification()
+        }
+        override fun onPositionDiscontinuity(
+            oldPosition: Player.PositionInfo,
+            newPosition: Player.PositionInfo,
+            reason: Int
+        ) {
+            Sing.getInstance(this@VybeMediaService).apply {
+                onPositionUpdate(newPosition.positionMs.coerceAtLeast(0L) * 1000L)
+                getKaraokeAudioProcessor().seekAiStemMs(newPosition.positionMs.coerceAtLeast(0L))
+            }
         }
         override fun onPlaybackStateChanged(playbackState: Int) {
             postPlaybackNotification()
@@ -1964,6 +1966,9 @@ class VybeMediaService : MediaLibraryService() {
             postPlaybackNotification()
             if (isPlaying && wifiLock?.isHeld == false) wifiLock?.acquire()
             else if (!isPlaying && wifiLock?.isHeld == true) wifiLock?.release()
+        }
+        override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+            updateLayout()
         }
     }
 
@@ -2353,26 +2358,51 @@ class VybeMediaService : MediaLibraryService() {
                 val snapshot = queue.get()
                 val id = snapshot.items.getOrNull(snapshot.index)?.mediaId
                 val liked = id != null && Favorites.isLiked(id)
-                val likeBtn = CommandButton.Builder()
+                val likeBtn = CommandButton.Builder(
+                    if (liked) CommandButton.ICON_HEART_FILLED else CommandButton.ICON_HEART_UNFILLED
+                )
                     .setDisplayName(if (liked) "Unlike" else "Like")
-                    .setIconResId(if (liked) R.drawable.ic_heart_filled else R.drawable.ic_heart_outline)
                     .setSessionCommand(LIKE_COMMAND)
+                    .setSlots(CommandButton.SLOT_OVERFLOW)
                     .build()
-                val queueBtn = CommandButton.Builder()
-                    .setDisplayName("Queue next")
-                    .setIconResId(R.drawable.ic_queue_next)
-                    .setSessionCommand(QUEUE_NEXT_COMMAND)
+                val shuffleOn = s.player.shuffleModeEnabled
+                val shuffleBtn = CommandButton.Builder(
+                    if (shuffleOn) CommandButton.ICON_SHUFFLE_ON else CommandButton.ICON_SHUFFLE_OFF
+                )
+                    .setDisplayName(if (shuffleOn) "Shuffle: On" else "Shuffle: Off")
+                    .setSessionCommand(shuffleCommand)
+                    .setSlots(CommandButton.SLOT_OVERFLOW)
+                    .build()
+                val repeatBtn = when (s.player.repeatMode) {
+                    Player.REPEAT_MODE_ALL -> CommandButton.Builder(CommandButton.ICON_REPEAT_ALL)
+                        .setDisplayName("Repeat: All")
+                    Player.REPEAT_MODE_ONE -> CommandButton.Builder(CommandButton.ICON_REPEAT_ONE)
+                        .setDisplayName("Repeat: One")
+                    else -> CommandButton.Builder(CommandButton.ICON_REPEAT_OFF)
+                        .setDisplayName("Repeat: Off")
+                }
+                    .setSessionCommand(repeatCommand)
+                    .setSlots(CommandButton.SLOT_OVERFLOW)
+                    .build()
+                val radioBtn = CommandButton.Builder(CommandButton.ICON_RADIO)
+                    .setDisplayName("Start Radio")
+                    .setSessionCommand(radioCommand)
+                    .setSlots(CommandButton.SLOT_OVERFLOW)
                     .build()
                 val moodPreferences = getSharedPreferences("vybe_app_settings", MODE_PRIVATE)
                 val savedMood = moodPreferences.getString("discovery_mood", null)
                 val selectedMood = savedMood?.takeIf { SmartMoodEngine.profile(it) != null }
                     ?: moodPreferences.getString("auto_mood_last", null)?.takeIf { it.isNotBlank() }
+                @Suppress("DEPRECATION")
                 val moodBtn = CommandButton.Builder()
                     .setDisplayName(selectedMood?.let { "Mood: $it" } ?: "Choose a mood for me")
                     .setIconResId(R.drawable.ic_mood_spark)
                     .setSessionCommand(MOOD_FOR_ME_COMMAND)
+                    .setSlots(CommandButton.SLOT_OVERFLOW)
                     .build()
-                s.setCustomLayout(ImmutableList.of(moodBtn, likeBtn, queueBtn))
+                val buttons = ImmutableList.of(likeBtn, shuffleBtn, repeatBtn, radioBtn, moodBtn)
+                s.setMediaButtonPreferences(buttons)
+                s.setCustomLayout(buttons)
             }.onFailure { Log.w(TAG, "Android Auto custom layout refresh skipped", it) }
         }, MoreExecutors.directExecutor())
     }
@@ -2428,11 +2458,13 @@ class VybeMediaService : MediaLibraryService() {
     private fun songItems(songs: List<SongItemClean>): List<MediaItem> {
         val filterMature = getSharedPreferences("vybe_app_settings", MODE_PRIVATE).getBoolean("filter_mature_content", true)
         val visibleSongs = songs.filter { !filterMature || !it.isExplicit }
-        val items = visibleSongs.map { s ->
+        val items = visibleSongs.mapNotNull { s ->
             if (s.videoId.isNotEmpty()) {
                 s.toMediaItem()
             } else {
-                folderItem("pl:${s.playlistId}", s.title, s.artist, s.coverUrl)
+                s.playlistId.takeIf { it.isNotBlank() }?.let { pid ->
+                    folderItem("pl:$pid", s.title, s.artist, s.coverUrl)
+                }
             }
         }
         return register(items)
@@ -2610,7 +2642,8 @@ class VybeMediaService : MediaLibraryService() {
             TAB_LIBRARY -> listOf(
                 carTile(TAB_LIKED, "Liked Songs", "Your saved tracks", AndroidAutoR.drawable.ic_auto_liked),
                 carTile(TAB_PLAYLISTS, "Playlists", "Your saved playlists", AndroidAutoR.drawable.ic_auto_playlists),
-                carTile(TAB_ARTISTS, "Followed Artists", "Music from artists you follow", AndroidAutoR.drawable.ic_auto_library)
+                carTile(TAB_ARTISTS, "Followed Artists", "Music from artists you follow", AndroidAutoR.drawable.ic_auto_library),
+                carTile("offline:songs", "Downloads", "Offline tracks ready to play", AndroidAutoR.drawable.ic_auto_downloads)
             )
             TAB_PICKS -> quickPicksItems()
             TAB_RECENT, TAB_CONTINUE, TAB_LISTEN_AGAIN, TAB_TRENDING, TAB_HEARD_SHORTS, TAB_SONGS ->
@@ -2852,7 +2885,7 @@ class VybeMediaService : MediaLibraryService() {
         val albumCount = downloadedSongs.map { it.album.trim() }.filter(String::isNotBlank).distinct().size
         val totalMinutes = downloadedSongs.sumOf { it.durationMs.coerceAtLeast(0L) } / 60_000L
         return listOf(
-            carTile("offline:songs", "Downloaded Songs", "${downloads.size} tracks · ${totalMinutes} minutes", AndroidAutoR.drawable.ic_auto_downloads),
+            carTile("offline:songs", "Downloaded Songs", "${downloads.size} tracks \u00B7 ${totalMinutes} minutes", AndroidAutoR.drawable.ic_auto_downloads),
             carTile("offline:playlists", "Downloaded Playlists", "${playlists.size} playlists available offline", AndroidAutoR.drawable.ic_auto_playlists),
             carTile("offline:albums", "Downloaded Albums", "$albumCount albums available offline", AndroidAutoR.drawable.ic_auto_playlists),
             carTile("offline:mixes", "Offline Mixes", "${mixes.size} saved Road Mixes", AndroidAutoR.drawable.ic_auto_mood),
@@ -3064,7 +3097,7 @@ class VybeMediaService : MediaLibraryService() {
         "gaming" -> "🎮"
         "party" -> "🎉"
         "rain drive" -> "🌧️"
-        "romantic" -> "❤️"
+        "romantic" -> "â¤️"
         "sleep" -> "😴"
         "happy" -> "😊"
         "sad" -> "😔"
@@ -3110,7 +3143,7 @@ class VybeMediaService : MediaLibraryService() {
         return carTile(
             rideMixParentId(mood, duration, ""),
             "Ride Mix",
-            "$durationLabel · $mood · personalized mix",
+            "$durationLabel \u00B7 $mood \u00B7 personalized mix",
             AndroidAutoR.drawable.ic_auto_mood
         )
     }
@@ -3127,7 +3160,7 @@ class VybeMediaService : MediaLibraryService() {
         folderItem(
             id = "mood:auto",
             title = "Set My Mood",
-            subtitle = "Auto-pick ${suggestion.mood} · ${suggestion.reason}",
+            subtitle = "Auto-pick ${suggestion.mood} \u00B7 ${suggestion.reason}",
             childStyle = AUTO_STYLE_GRID,
             art = autoArtworkUri(AndroidAutoR.drawable.ic_auto_mood).toString()
         )
@@ -3203,7 +3236,7 @@ class VybeMediaService : MediaLibraryService() {
                 else -> folderItem(TAB_MOODS, "Set My Mood", "Choose a mood for your drive")
             }
         }
-        return (listOf(rideMixTile(prefs)) + layoutItems + carTile("journeys:home", "Music Journeys", "Night Drive · Road Trip · Commute · Discovery", AndroidAutoR.drawable.ic_auto_mood))
+        return (listOf(rideMixTile(prefs)) + layoutItems + carTile("journeys:home", "Music Journeys", "Night Drive \u00B7 Road Trip \u00B7 Commute \u00B7 Discovery", AndroidAutoR.drawable.ic_auto_mood))
             .distinctBy { it.mediaId }
     }
 
@@ -3339,7 +3372,7 @@ class VybeMediaService : MediaLibraryService() {
                     genre in popular -> "Popular"
                     else -> "Niche"
                 }
-                carTile("genre:${Uri.encode(genre)}", "$group · $genre", "Explore $genre", AndroidAutoR.drawable.ic_auto_library)
+                carTile("genre:${Uri.encode(genre)}", "$group \u00B7 $genre", "Explore $genre", AndroidAutoR.drawable.ic_auto_library)
             }
             marked
         }
@@ -3816,7 +3849,7 @@ class VybeMediaService : MediaLibraryService() {
                 io.execute {
                     val fallback = runCatching {
                         val restored = SessionStore.load()
-                        val items = restored?.items.orEmpty().ifEmpty { SessionStore.recentSongs().map { it.toMediaItem() } }
+                        val items = restored?.items.orEmpty().ifEmpty { SessionStore.recentSongs().map { (it as SongItemClean).toMediaItem() } }
                         val index = restored?.index?.coerceIn(0, items.lastIndex.coerceAtLeast(0)) ?: 0
                         items to (index to (restored?.posMs ?: 0L))
                     }.getOrDefault(emptyList<MediaItem>() to (0 to 0L))
@@ -3831,6 +3864,9 @@ class VybeMediaService : MediaLibraryService() {
             val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS
                 .buildUpon()
                 .add(LIKE_COMMAND)
+                .add(shuffleCommand)
+                .add(repeatCommand)
+                .add(radioCommand)
                 .add(QUEUE_NEXT_COMMAND)
                 .add(CLOSE_APP_COMMAND)
                 .add(MOOD_FOR_ME_COMMAND)
@@ -3847,6 +3883,10 @@ class VybeMediaService : MediaLibraryService() {
             playerCommand: Int
         ): Int {
             PlaybackCommandLedger.recordControllerRequest(session.player, controller.packageName, playerCommand)
+            if (playerCommand == Player.COMMAND_STOP && controller.packageName == packageName) {
+                Log.w(TAG, "Blocked spurious internal MediaSession COMMAND_STOP from ${controller.packageName}")
+                return SessionResult.RESULT_ERROR_NOT_SUPPORTED
+            }
             return super.onPlayerCommandRequest(session, controller, playerCommand)
         }
 
@@ -3887,7 +3927,8 @@ class VybeMediaService : MediaLibraryService() {
             io.execute {
                 val restored = SessionStore.load()
                 val fallbackItems = restored?.items?.takeIf { it.isNotEmpty() }
-                    ?: SessionStore.recentSongs().map { it.toMediaItem() }
+                    ?: emptyList<MediaItem>()
+                    // ?: SessionStore.recentSongs().map { it.toMediaItem() }
                 val fallbackIndex = restored?.index?.coerceIn(0, fallbackItems.lastIndex.coerceAtLeast(0)) ?: 0
                 val fallbackPosition = restored?.posMs?.coerceAtLeast(0L) ?: 0L
                 AndroidAutoRepository.dispatch { player ->
@@ -3929,6 +3970,46 @@ class VybeMediaService : MediaLibraryService() {
                         val song = player.currentMediaItem?.toSong()
                         if (song != null) io.execute { Favorites.toggle(song) }
                         main.post(::updateLayout)
+                    }
+                    return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                }
+                shuffleCommand.customAction -> {
+                    AndroidAutoRepository.dispatch { player ->
+                        player.shuffleModeEnabled = !player.shuffleModeEnabled
+                        main.post(::updateLayout)
+                    }
+                    return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                }
+                repeatCommand.customAction -> {
+                    AndroidAutoRepository.dispatch { player ->
+                        player.repeatMode = when (player.repeatMode) {
+                            Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                            Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                            else -> Player.REPEAT_MODE_OFF
+                        }
+                        main.post(::updateLayout)
+                    }
+                    return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                }
+                radioCommand.customAction -> {
+                    val seedId = session.player.currentMediaItem?.mediaId.orEmpty()
+                    if (seedId.isNotBlank() && !seedId.startsWith("radio:")) {
+                        io.execute {
+                            val radioItems = runCatching { YtRepo.fetchRadioContinuation(seedId) }
+                                .getOrDefault(emptyList())
+                                .filter { it.videoId.isNotBlank() || it.id.isNotBlank() }
+                                .distinctBy { it.videoId.ifBlank { it.id } }
+                                .onEach { PlaybackRepository.remember(it) }
+                                .mapNotNull { AndroidAutoPlaybackBridge.validate(it.toMediaItem(), "auto_radio") }
+                            if (radioItems.isNotEmpty()) {
+                                main.post {
+                                    val p = session.player
+                                    val insertIndex = (p.currentMediaItemIndex + 1).coerceIn(0, p.mediaItemCount)
+                                    p.addMediaItems(insertIndex, radioItems)
+                                    updateLayout()
+                                }
+                            }
+                        }
                     }
                     return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
                 }
@@ -4018,7 +4099,7 @@ class VybeMediaService : MediaLibraryService() {
                         "familiarity=${moodProfile?.familiarity} focus=${moodProfile?.focus} emotion=${moodProfile?.emotion} " +
                         "androidAuto=${moodProfile?.androidAutoProfile}")
                     val moodExcluded = MoodTrackFeedbackStore.hiddenIds(prefs, suggestion.mood)
-                    val songs = AndroidAutoMoodRecommendationAdapter.recommend(
+                    val songs: List<SongItemClean> = AndroidAutoMoodRecommendationAdapter.recommend(
                         context = this@VybeMediaService,
                         mood = suggestion.mood,
                         profile = ProfileEngine.load(prefs),
@@ -4026,7 +4107,7 @@ class VybeMediaService : MediaLibraryService() {
                         localCandidates = localLibrarySongs()
                     )
                     AndroidAutoRepository.rememberSongs(songs)
-                    val ready = validMediaItems("mood:auto", songs.map { song ->
+                    val ready = validMediaItems("mood:auto", songs.map { song: SongItemClean ->
                         val item = song.toMediaItem()
                         val extras = Bundle(item.mediaMetadata.extras ?: Bundle()).apply {
                             putString("kilo.selected_mood", suggestion.mood)
@@ -4034,7 +4115,7 @@ class VybeMediaService : MediaLibraryService() {
                         }
                         val metadata = item.mediaMetadata.buildUpon()
                             .setAlbumTitle("${suggestion.mood} Mix")
-                            .setSubtitle("Mood: ${suggestion.mood} · ${suggestion.reason}")
+                            .setSubtitle("Mood: ${suggestion.mood} \u00B7 ${suggestion.reason}")
                             .setExtras(extras)
                             .build()
                         item.buildUpon().setMediaMetadata(metadata).build()
@@ -4096,8 +4177,25 @@ class VybeMediaService : MediaLibraryService() {
             page: Int,
             pageSize: Int,
             params: LibraryParams?
-        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> =
-            bg("onGetChildren controller=${browser.packageName} parent=$parentId") {
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+            val memoryCached = BrowseTreeCache.get(parentId).filterNot { it.mediaId.startsWith("info:") }
+            if (memoryCached.isNotEmpty() && (!isVolatileBrowseParent(parentId) || isCategorySongParent(parentId) || parentId == ROOT)) {
+                val safeCached = register(validMediaItems(parentId, memoryCached))
+                val pagedCached = safeCached.pageSafely(page, pageSize)
+                val childStyle = AndroidAutoUiModule.childStyle(parentId)
+                io.execute {
+                    BrowsePreloadEngine.rememberOpened(this@VybeMediaService, parentId)
+                    warmVisibleAndroidAutoTracks(pagedCached, parentId)
+                    requestRemoteRefresh(parentId)
+                }
+                return Futures.immediateFuture(
+                    logLibraryResult(
+                        "onGetChildren_cached parent=$parentId",
+                        LibraryResult.ofItemList(ImmutableList.copyOf(pagedCached), listStyleLibraryParams(params, childStyle))
+                    )
+                )
+            }
+            return bg("onGetChildren controller=${browser.packageName} parent=$parentId") {
                 BrowsePreloadEngine.rememberOpened(this@VybeMediaService, parentId)
                 try {
                 // childrenFromCache returns normalized, validated items. Do not normalize
@@ -4121,6 +4219,7 @@ class VybeMediaService : MediaLibraryService() {
                     ))
                 }
             }
+        }
         override fun onGetItem(
             session: MediaLibrarySession,
             browser: MediaSession.ControllerInfo,

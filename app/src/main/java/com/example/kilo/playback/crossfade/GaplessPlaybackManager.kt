@@ -1,7 +1,7 @@
 package com.example.kilo.playback.crossfade
 
 import androidx.media3.common.Player
-import com.example.kilo.SongItemClean
+import com.example.kilo.companion.SongItemClean
 
 object GaplessPlaybackManager {
     fun shouldUseGapless(current: SongItemClean, next: SongItemClean): Boolean =

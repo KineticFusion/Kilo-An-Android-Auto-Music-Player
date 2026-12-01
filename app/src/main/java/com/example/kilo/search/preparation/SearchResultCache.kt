@@ -1,6 +1,6 @@
 package com.example.kilo.search.preparation
 
-import com.example.kilo.SongItemClean
+import com.example.kilo.companion.SongItemClean
 import java.util.LinkedHashMap
 import java.util.Locale
 

@@ -26,6 +26,7 @@ import com.example.kilo.recommendation.radio.RadioSessionBuilder
 import com.example.kilo.recommendation.radio.SessionRefiller
 import com.example.kilo.recommendation.ranking.RankingRequest
 import com.example.kilo.recommendation.ranking.RankedGenome
+import com.example.kilo.recommendation.ranking.RecommendationRanker
 import com.example.kilo.recommendation.session.SessionEvolution
 import com.example.kilo.recommendation.session.SessionMemory
 import com.example.kilo.recommendation.session.SessionMode
@@ -226,5 +227,119 @@ object GenomeXRecommendationEngine {
             factors=targetFactors,user=state.userDNA,session=state,contextFactors=state.contextFactors,
             playedIds=(state.trackHistory+state.queuedTrackIds).toSet())
         return Pool(genomes,request)
+    }
+
+    /** Build genomes from track profiles with optional album metadata and listening events for preference learning. */
+    fun buildGenomes(
+        context: Context,
+        profiles: List<TrackFeatureProfile>,
+        albums: Map<String, String> = emptyMap(),
+        events: List<ListeningEvent> = emptyList()
+    ): List<TrackGenome> {
+        return profiles.map { profile ->
+            val aliases = profile.aliases + profile.trackId
+            PreferenceLearner.updateGenome(
+                GenomeBuilder.from(profile, albums[profile.trackId].orEmpty()),
+                events.filter { it.trackId in aliases },
+                aliases
+            )
+        }.distinctBy { it.trackId }
+    }
+
+    /** Build a lookup map from track aliases to genomes for fast resolution. */
+    fun buildGenomesByAlias(
+        profiles: List<TrackFeatureProfile>,
+        genomes: List<TrackGenome>
+    ): Map<String, TrackGenome> {
+        return buildMap {
+            profiles.forEach { profile ->
+                val genome = genomes.firstOrNull { it.trackId == profile.trackId } ?: return@forEach
+                (profile.aliases + profile.trackId).forEach { put(it, genome) }
+            }
+        }
+    }
+
+    /** Build user DNA from companion profile and listening events. */
+    fun buildUserDNA(
+        user: CompanionProfile,
+        events: List<ListeningEvent>,
+        genomesByAlias: Map<String, TrackGenome> = emptyMap()
+    ): com.example.kilo.recommendation.user.UserDNA {
+        return UserProfileBuilder.build(user, events, genomesByAlias = genomesByAlias)
+    }
+
+    /** Rank candidates for personalization using factor targets and user DNA.
+     * Used by Discovery Weekly and Daily Mixes for custom ranking without session locks. */
+    fun rankForPersonalization(
+        context: Context,
+        candidates: List<TrackGenome>,
+        userDNA: com.example.kilo.recommendation.user.UserDNA,
+        events: List<ListeningEvent>,
+        factorTargets: Map<String, Float> = emptyMap(),
+        contextFactors: Map<String, Float> = emptyMap(),
+        popularityByTrack: Map<String, Float> = emptyMap(),
+        limit: Int = candidates.size
+    ): List<RankedGenome> {
+        if (candidates.isEmpty() || limit <= 0) return emptyList()
+
+        val request = RankingRequest(
+            factors = factorTargets,
+            user = userDNA,
+            contextFactors = contextFactors,
+            playedIds = emptySet(),
+            discoveryRatio = 0.15f
+        )
+
+        return RecommendationRanker.rank(candidates, request, limit)
+    }
+
+    /** Get top seed tracks from recent listening history, ranked by recency and engagement. */
+    fun getTopSeedTracks(
+        events: List<ListeningEvent>,
+        genomesByAlias: Map<String, TrackGenome>,
+        maxSeeds: Int = 10,
+        historyDays: Int = 30
+    ): List<String> {
+        val cutoff = System.currentTimeMillis() - historyDays * 86_400_000L
+        return events
+            .filter { it.atMs >= cutoff && it.trackId.isNotBlank() }
+            .groupBy { it.trackId }
+            .mapValues { (_, evs) ->
+                evs.sumOf { when (it.action) {
+                    "like", "replay" -> 3.0
+                    "complete" -> 2.0
+                    "listen" -> 1.0
+                    else -> 0.5
+                } }
+            }
+            .toList()
+            .sortedByDescending { it.second }
+            .take(maxSeeds)
+            .map { it.first }
+            .filter { genomesByAlias.containsKey(it) || genomesByAlias.values.any { g -> g.trackId == it } }
+    }
+
+    /** Get top seed artists from recent listening history, ranked by engagement. */
+    fun getTopSeedArtists(
+        events: List<ListeningEvent>,
+        maxArtists: Int = 15,
+        historyDays: Int = 90
+    ): List<String> {
+        val cutoff = System.currentTimeMillis() - historyDays * 86_400_000L
+        return events
+            .filter { it.atMs >= cutoff && it.artist.isNotBlank() }
+            .groupBy { GenomeBuilder.identity(it.artist) }
+            .mapValues { (_, evs) ->
+                evs.sumOf { when (it.action) {
+                    "like", "replay" -> 3.0
+                    "complete" -> 2.0
+                    "listen" -> 1.0
+                    else -> 0.5
+                } }
+            }
+            .toList()
+            .sortedByDescending { it.second }
+            .take(maxArtists)
+            .map { it.first }
     }
 }

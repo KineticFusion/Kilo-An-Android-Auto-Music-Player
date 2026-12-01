@@ -20,4 +20,7 @@ dependencies {
     api(project(":core:observability"))
     api("androidx.media3:media3-common:1.4.1")
     api("androidx.media3:media3-datasource:1.4.1")
+    api(libs.kotlinx.coroutines.core)
+    api(libs.kotlinx.coroutines.android)
+    api(libs.timber)
 }

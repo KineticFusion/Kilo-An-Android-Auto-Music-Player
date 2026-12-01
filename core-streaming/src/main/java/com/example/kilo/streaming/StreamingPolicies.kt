@@ -94,7 +94,7 @@ class FailoverStreamRepository(sources: List<StreamSource>) : StreamRepository {
 }
 
 /** Entry point for playback requests: UI/service -> use case -> repository -> sources. */
-class StreamResolver(sources: List<StreamSource>) {
+class LegacyStreamResolver(sources: List<StreamSource>) {
     private val resolveStream = ResolveStreamUseCase(FailoverStreamRepository(sources))
     fun resolve(mediaId: String): StreamInfo? = resolveStream(mediaId)
 }

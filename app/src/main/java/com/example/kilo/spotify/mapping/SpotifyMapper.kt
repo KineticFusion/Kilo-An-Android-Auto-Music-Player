@@ -1,5 +1,6 @@
 package com.example.kilo.spotify.mapping
 
+import com.example.kilo.companion.SongItemClean
 import com.example.kilo.spotify.*
 import com.example.kilo.streaming.HybridTrack
 import com.example.kilo.streaming.ConfiguredSource
@@ -43,12 +44,12 @@ object SpotifyMapper {
             ?: ""
     }
 
-    fun toSongItemClean(track: SpotifyTrack): com.example.kilo.SongItemClean {
+    fun toSongItemClean(track: SpotifyTrack): SongItemClean {
         val artistNames = track.artists.map { it.name }.joinToString(", ")
         val albumName = track.album?.name ?: ""
         val bestCoverUrl = extractBestImage(track.album?.images ?: track.images)
 
-        return com.example.kilo.SongItemClean(
+        return SongItemClean(
             id = "spotify_${track.id}",
             title = track.name,
             artist = artistNames,
@@ -65,8 +66,8 @@ object SpotifyMapper {
         )
     }
 
-    fun toSongItemCleanFromPlaylist(playlist: SpotifyPlaylist): com.example.kilo.SongItemClean {
-        return com.example.kilo.SongItemClean(
+    fun toSongItemCleanFromPlaylist(playlist: SpotifyPlaylist): SongItemClean {
+        return SongItemClean(
             id = "spotify_playlist_${playlist.id}",
             title = playlist.name,
             artist = "${playlist.trackCount} songs",
@@ -81,8 +82,8 @@ object SpotifyMapper {
         )
     }
 
-    fun toSongItemCleanFromAlbum(album: SpotifyAlbum): com.example.kilo.SongItemClean {
-        return com.example.kilo.SongItemClean(
+    fun toSongItemCleanFromAlbum(album: SpotifyAlbum): SongItemClean {
+        return SongItemClean(
             id = "spotify_album_${album.id}",
             title = album.name,
             artist = album.artists.map { it.name }.joinToString(", "),
@@ -97,8 +98,8 @@ object SpotifyMapper {
         )
     }
 
-    fun toSongItemCleanFromArtist(artist: SpotifyArtist): com.example.kilo.SongItemClean {
-        return com.example.kilo.SongItemClean(
+    fun toSongItemCleanFromArtist(artist: SpotifyArtist): SongItemClean {
+        return SongItemClean(
             id = "spotify_artist_${artist.id}",
             title = artist.name,
             artist = "Artist",
