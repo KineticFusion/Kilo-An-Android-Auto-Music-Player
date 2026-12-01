@@ -12,10 +12,12 @@ import android.webkit.CookieManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebChromeClient
 import android.webkit.ConsoleMessage
 import android.webkit.SslErrorHandler
 import android.net.http.SslError
+import java.util.concurrent.ConcurrentHashMap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -41,7 +43,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -57,10 +64,36 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.kilo.streaming.HybridSourceRegistry
 
 /**
+ * Spotify Bearer token interceptor - captures Authorization headers from api.spotify.com requests
+ */
+class SpotifyTokenInterceptor {
+    private var capturedToken: String? = null
+    private var captureListener: ((String) -> Unit)? = null
+
+    fun setCaptureListener(listener: (String) -> Unit) {
+        captureListener = listener
+    }
+
+    fun onTokenCaptured(token: String) {
+        capturedToken = token
+        captureListener?.invoke(token)
+        Log.d("KiloSpotifyAuth", "Bearer token captured: ${token.take(20)}...")
+    }
+
+    fun getCapturedToken(): String? = capturedToken
+
+    fun clear() {
+        capturedToken = null
+    }
+}
+
+/**
  * Spotify Authentication Manager using in-app WebView (mirrors YouTube BitChordWebViewLoginDialog pattern)
  * Loads accounts.spotify.com/login, captures sp_dc cookie on open.spotify.com redirect
+ * Intercepts api.spotify.com requests to capture Bearer Authorization tokens
  */
 object SpotifyAuthManager {
+    private val tokenInterceptor = SpotifyTokenInterceptor()
     private const val TAG = "KiloSpotifyAuth"
     private const val PREFS_NAME = "kilo_spotify_web_session"
     private const val KEY_SP_DC_COOKIE = "sp_dc_cookie"
@@ -132,6 +165,11 @@ object SpotifyAuthManager {
     fun isLoggedIn(context: Context): Boolean {
         return getSpDcCookie(context) != null
     }
+
+    /**
+     * Gets the token interceptor for capturing Bearer tokens from API requests
+     */
+    fun getTokenInterceptor(): SpotifyTokenInterceptor = tokenInterceptor
 }
 
 /**
@@ -299,28 +337,83 @@ fun SpotifyLoginDialog(
                                     }
                                 }
 
+                                settings.javaScriptEnabled = true
+                                settings.domStorageEnabled = true
+                                settings.userAgentString = settings.userAgentString
+                                    .replace(Regex(";\\s*wv\\)"), ")")
+                                    .replace(Regex("\\s*Version/\\d+(\\.\\d+)*"), "")
                                 webViewClient = object : WebViewClient() {
-                                    override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
-                                        super.onPageStarted(view, url, favicon)
-                                        android.util.Log.d("KiloSpotifyAuth", "Page started: $url")
-                                        // Keep loading indicator visible
-                                        loading = true
-                                    }
-                                    override fun onPageFinished(view: WebView?, url: String?) {
-                                        super.onPageFinished(view, url)
-                                        android.util.Log.d("KiloSpotifyAuth", "Page finished: $url")
-                                        loading = false
-                                        // Check for sp_dc cookie on open.spotify.com
-                                        val cookies = cookieManager.getCookie("https://open.spotify.com") ?: ""
-                                        if (cookies.contains("sp_dc")) {
-                                            cookieManager.flush()
-                                            SpotifyAuthManager.saveWebSession(context, cookies)
+                                    @Volatile private var loginHandled = false
+
+                                    private fun checkSpDcAndFinish(source: String) {
+                                        if (showManualInput || loginHandled) return
+                                        val openCookies = cookieManager.getCookie("https://open.spotify.com").orEmpty()
+                                        val accountCookies = cookieManager.getCookie("https://accounts.spotify.com").orEmpty()
+                                        val cookies = if (openCookies.contains("sp_dc=")) openCookies else accountCookies
+                                        val spDc = cookies.split(";")
+                                            .map { it.trim() }
+                                            .find { it.startsWith("sp_dc=") && it.length > 6 }
+                                            ?.substringAfter("sp_dc=")
+                                            .orEmpty()
+                                        if (spDc.isBlank()) return
+                                        loginHandled = true
+                                        cookieManager.flush()
+                                        SpotifyAuthManager.saveWebSession(context, "sp_dc=$spDc")
+                                        HybridSourceRegistry.saveSpotifyWebSession(context, "sp_dc=$spDc")
+                                        val auth = SpotifyAuth(context)
+                                        auth.saveWebSession(spDc)
+                                        Log.d("KiloSpotifyAuth", "sp_dc captured ($source), closing login dialog")
+                                        android.os.Handler(android.os.Looper.getMainLooper()).post {
                                             onLoginSuccess()
                                         }
+                                        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                                            runCatching { auth.getValidSession() }
+                                        }
                                     }
+
+                                    override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                                        super.onPageStarted(view, url, favicon)
+                                        loading = true
+                                        checkSpDcAndFinish("onPageStarted")
+                                    }
+
+                                    override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                                        super.doUpdateVisitedHistory(view, url, isReload)
+                                        checkSpDcAndFinish("doUpdateVisitedHistory")
+                                    }
+
+                                    override fun onPageFinished(view: WebView?, url: String?) {
+                                        super.onPageFinished(view, url)
+                                        loading = false
+                                        checkSpDcAndFinish("onPageFinished")
+                                    }
+
                                     // Keep ALL navigation inside WebView
                                     override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                                         return false
+                                    }
+
+                                    // Intercept api.spotify.com / open.spotify.com/api/token requests
+                                    override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+                                        val url = request?.url?.toString() ?: ""
+                                        if (url.startsWith("https://open.spotify.com/api/token")) {
+                                            checkSpDcAndFinish("tokenIntercept")
+                                            return WebResourceResponse(
+                                                "text/plain", "utf-8", 204, "No Content",
+                                                emptyMap(), java.io.ByteArrayInputStream(ByteArray(0))
+                                            )
+                                        }
+                                        if (url.startsWith("https://api.spotify.com/") || url.startsWith("https://api-partner.spotify.com/")) {
+                                            val authHeader = request?.requestHeaders?.get("Authorization")
+                                            if (authHeader != null && authHeader.startsWith("Bearer ")) {
+                                                val token = authHeader.substringAfter("Bearer ").trim()
+                                                if (token.isNotBlank()) {
+                                                    SpotifyAuthManager.getTokenInterceptor().onTokenCaptured(token)
+                                                }
+                                            }
+                                            checkSpDcAndFinish("apiIntercept")
+                                        }
+                                        return super.shouldInterceptRequest(view, request)
                                     }
                                     // Fix 5: Error logging
                                     override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: android.webkit.WebResourceError?) {
@@ -334,8 +427,8 @@ fun SpotifyLoginDialog(
                                         loading = false
                                     }
                                 }
-                                // Load Spotify login page (redirects to open.spotify.com after login)
-                                loadUrl("https://accounts.spotify.com/login")
+                                // Load Spotify login page with continue=open.spotify.com (Prism SessionWeb.SIGN_IN)
+                                loadUrl("https://accounts.spotify.com/login?continue=https%3A%2F%2Fopen.spotify.com%2F")
                             }
                         }
                     )

@@ -142,6 +142,10 @@ void NativeMixer::onAudioReady(float* audioData, int32_t numFrames) {
     size_t currentFrame = crossfadeCurrentFrame_.load(std::memory_order_relaxed);
     size_t totalFrames = crossfadeTotalFrames_.load(std::memory_order_acquire);
 
+    // Read vocal level once per audio block (atomic load is cheap)
+    const float vocalLevel = vocalLevel_.load(std::memory_order_acquire);
+    const bool karaokeActive = vocalLevel < 1.0f;
+
     for (int32_t i = 0; i < numFrames; ++i) {
         const float inAL = tempBufferA[i * 2];
         const float inAR = tempBufferA[i * 2 + 1];
@@ -196,6 +200,12 @@ void NativeMixer::onAudioReady(float* audioData, int32_t numFrames) {
             } else {
                 crossfadeCurrentFrame_.store(currentFrame, std::memory_order_relaxed);
             }
+        }
+
+        // Apply karaoke Mid-Side DSP if active (vocalLevel < 1.0)
+        // This provides instant karaoke fallback when AI stems are not available
+        if (karaokeActive) {
+            processKaraokeDsp(outL, outR, outL, outR, vocalLevel);
         }
 
         // Write output (stereo interleaved)

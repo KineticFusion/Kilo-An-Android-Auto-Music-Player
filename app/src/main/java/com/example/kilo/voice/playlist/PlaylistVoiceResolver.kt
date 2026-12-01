@@ -1,6 +1,6 @@
 package com.example.kilo.voice.playlist
 
-import com.example.kilo.SavedPlaylist
+import com.example.kilo.models.SavedPlaylist
 
 class PlaylistVoiceResolver(private val aliases: PlaylistAliasRepository? = null) {
     fun resolve(name: String, playlists: List<SavedPlaylist>): SavedPlaylist? {

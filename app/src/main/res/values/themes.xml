@@ -1,5 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
-    <style name="Theme.Kilo" parent="android:Theme.Material.Light.NoActionBar" />
+    <!-- Base application theme for Kilo v3.6.0 Night-Blue -->
+    <style name="Theme.Kilo" parent="android:Theme.Material.Light.NoActionBar">
+        <!-- Night-Blue window background to avoid white flash on startup -->
+        <item name="android:windowBackground">@color/night_blue_background</item>
+        <item name="android:colorBackground">@color/night_blue_background</item>
+        <item name="android:statusBarColor">@color/night_blue_background</item>
+        <item name="android:navigationBarColor">@color/night_blue_background</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+
+    <!-- Splash screen theme -->
+    <style name="Theme.Kilo.Splash" parent="Theme.Kilo">
+        <item name="android:windowBackground">@drawable/splash_background_night_blue</item>
+    </style>
+
 </resources>

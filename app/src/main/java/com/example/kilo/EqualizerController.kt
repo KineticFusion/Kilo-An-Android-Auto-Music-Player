@@ -25,6 +25,8 @@ data class EqualizerSnapshot(
 class EqualizerController(private val preferences: SharedPreferences) {
     private var effect: Equalizer? = null
     private var activeSessionId: Int = 0
+    private var lastAppliedSessionId: Int = 0
+    private var lastAppliedBandLevels: List<Int> = emptyList()
 
     @Synchronized
     fun attach(sessionId: Int): EqualizerSnapshot {
@@ -40,13 +42,20 @@ class EqualizerController(private val preferences: SharedPreferences) {
                 ?.split(',')?.mapNotNull(String::toIntOrNull)
             if (stored != null && stored.size == count) {
                 val range = levelRange(created)
-                stored.forEachIndexed { index, value ->
-                    created.setBandLevel(index.toShort(), value.coerceIn(range[0], range[1]).toShort())
+                val clamped = stored.map { it.coerceIn(range[0], range[1]) }
+                if (lastAppliedSessionId != sessionId || lastAppliedBandLevels != clamped) {
+                    clamped.forEachIndexed { index, value ->
+                        created.setBandLevel(index.toShort(), value.toShort())
+                    }
+                    lastAppliedSessionId = sessionId
+                    lastAppliedBandLevels = clamped
                 }
             } else {
                 val preset = preferences.getInt("eq_preset", -1)
                 if (preset in 0 until created.numberOfPresets.toInt()) created.usePreset(preset.toShort())
                 else applyPreferredProfile(created, preferences.getString("preferred_audio_profile", "Balanced").orEmpty())
+                lastAppliedSessionId = sessionId
+                lastAppliedBandLevels = (0 until count).map { created.getBandLevel(it.toShort()).toInt() }
             }
             created.enabled = preferences.getBoolean("eq_enabled", false)
             snapshot()
@@ -99,12 +108,19 @@ class EqualizerController(private val preferences: SharedPreferences) {
         return runCatching {
             val current = effect ?: return snapshot()
             val range = levelRange(current)
-            current.setBandLevel(index.toShort(), levelMilliBels.coerceIn(range[0], range[1]).toShort())
+            val clamped = levelMilliBels.coerceIn(range[0], range[1])
+            if (lastAppliedSessionId == activeSessionId && lastAppliedBandLevels.getOrNull(index) == clamped) {
+                return snapshot()
+            }
+            current.setBandLevel(index.toShort(), clamped.toShort())
+            val updatedLevels = (0 until current.numberOfBands.toInt()).map {
+                current.getBandLevel(it.toShort()).toInt()
+            }
+            lastAppliedSessionId = activeSessionId
+            lastAppliedBandLevels = updatedLevels
             preferences.edit().putString(
                 "eq_band_levels",
-                (0 until current.numberOfBands.toInt()).joinToString(",") {
-                    current.getBandLevel(it.toShort()).toString()
-                }
+                updatedLevels.joinToString(",")
             ).putInt("eq_preset", -1).apply()
             snapshot()
         }.getOrElse { snapshot().copy(message = it.localizedMessage ?: "Could not adjust equalizer band.") }

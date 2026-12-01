@@ -2,6 +2,9 @@ package com.example.kilo
 
 import java.util.Locale
 import com.example.kilo.audioanalysis.TrackAnalysisEntity
+import com.example.kilo.companion.SongItemClean
+import com.example.kilo.models.SavedPlaylist
+import kotlin.collections.IndexedValue
 
 data class SmartMoodProfile(
     val name: String, val genres: List<String>, val energy: Int, val tempo: Int,

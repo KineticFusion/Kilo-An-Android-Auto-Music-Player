@@ -9,7 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import com.example.kilo.SongItemClean
+import com.example.kilo.companion.SongItemClean
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

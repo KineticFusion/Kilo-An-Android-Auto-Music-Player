@@ -3,7 +3,7 @@ package com.example.kilo.voice.assistant
 import android.content.Context
 import android.os.SystemClock
 import com.example.kilo.MainViewModel
-import com.example.kilo.ScreenNav
+import com.example.kilo.models.ScreenNav
 import com.example.kilo.voice.domain.VoiceExecution
 import com.example.kilo.voice.domain.VoiceIntent
 import com.example.kilo.voice.intent.IntentParser

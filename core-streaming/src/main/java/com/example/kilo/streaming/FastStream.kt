@@ -33,36 +33,7 @@ object FastStream {
     private const val URL_VALIDATION_SUCCESS_TTL_MS = 60_000L
     private const val URL_VALIDATION_FAILURE_TTL_MS = 5_000L
 
-    /*
-    private class Client(
-        val name: String,
-        val version: String,
-        val userAgent: String,
-        val clientId: String,
-        val extra: Map<String, Any>
-    )
-
-    private val clients = listOf(
-        Client(
-            "ANDROID_VR", "1.65.10",
-            "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
-            "28",
-            mapOf(
-                "deviceMake" to "Oculus", "deviceModel" to "Quest 3", "osName" to "Android",
-                "osVersion" to "12L", "androidSdkVersion" to 32
-            )
-        ),
-        Client(
-            "IOS", "20.10.4",
-            "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
-            "5",
-            mapOf(
-                "deviceMake" to "Apple", "deviceModel" to "iPhone16,2", "osName" to "iPhone",
-                "osVersion" to "18.3.2.22D82"
-            )
-        )
-    )
-    */
+    // Definition moved further down so clients array doesn't conflict
 
     private val cache = ResolvedStreamCache()
     private val inflight = ConcurrentHashMap<String, FutureTask<StreamInfo?>>()
@@ -108,7 +79,8 @@ object FastStream {
 
     /** Demotes a client that produced a stream rejected by the actual player request. */
     fun reportPlaybackFailure(info: StreamInfo, status: Int) {
-        if (status !in setOf(403, 410, 429) || info.clientId.isBlank()) return
+        // Also handle 416 (Range Not Satisfiable) which indicates stale/invalid byte range
+        if (status !in setOf(403, 410, 416, 429) || info.clientId.isBlank()) return
         val now = System.currentTimeMillis()
         val health = clientHealth.computeIfAbsent(healthKey(info)) { ClientHealth() }
         synchronized(health) {
@@ -119,6 +91,10 @@ object FastStream {
         }
         val until = now + if (status == 429) 2 * 60_000L else 15 * 60_000L
         clientCooldownUntilMs[info.clientId] = until
+
+        // Invalidate the cached stream URL to force fresh resolution on next request
+        invalidate(info.videoId)
+
         Log.w(
             TAG,
             "clientDemoted client=${info.clientId} itag=${info.itag} status=$status " +
@@ -341,15 +317,6 @@ object FastStream {
             mapOf(
                 "deviceMake" to "Oculus", "deviceModel" to "Quest 3", "osName" to "Android",
                 "osVersion" to "12L", "androidSdkVersion" to 32
-            )
-        ),
-        Client(
-            "IOS", "20.10.4",
-            "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
-            "5",
-            mapOf(
-                "deviceMake" to "Apple", "deviceModel" to "iPhone16,2", "osName" to "iPhone",
-                "osVersion" to "18.3.2.22D82"
             )
         )
     )
@@ -614,119 +581,3 @@ object FastStream {
     }
 }
 
-object AudioCache {
-    private var cache: SimpleCache? = null
-
-    @Synchronized
-    fun get(ctx: Context): SimpleCache =
-        cache ?: SimpleCache(
-            File(ctx.applicationContext.cacheDir, "vybe_audio"),
-            LeastRecentlyUsedCacheEvictor(268_435_456L),
-            StandaloneDatabaseProvider(ctx.applicationContext)
-        ).also { cache = it }
-
-    fun keyFor(videoId: String, url: String): String {
-        val itag = Regex("[?&]itag=(\\d+)").find(url)?.groupValues?.get(1) ?: "x"
-        // The signed URL may change between leases; track and encoding stay stable.
-        return "yt:$videoId:$itag"
-    }
-
-    fun dataSourceFactory(
-        ctx: Context,
-        userAgent: String,
-        requestHeaders: Map<String, String> = emptyMap()
-    ): CacheDataSource.Factory {
-        val http = StreamRequestPolicy.httpFactory()
-            .setUserAgent(userAgent)
-            .setDefaultRequestProperties(requestHeaders)
-        return CacheDataSource.Factory()
-            .setCache(get(ctx))
-            .setUpstreamDataSourceFactory(StreamRecoveryDataSourceFactory.wrap(http, "audio_cache_warmup_or_prefetch"))
-            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
-    }
-
-    fun prefetch(ctx: Context, videoId: String, info: StreamInfo, bytes: Long = 1_048_576L): Throwable? =
-        runCatching {
-            val headers = StreamRequestPolicy.headers(info)
-            val spec = DataSpec.Builder()
-                .setUri(Uri.parse(info.url))
-                .setKey(keyFor(videoId, info.url))
-                .setHttpRequestHeaders(headers)
-                .setPosition(0)
-                .setLength(bytes)
-                .build()
-            CacheWriter(
-                dataSourceFactory(ctx, info.userAgent, headers).createDataSource(),
-                spec,
-                null,
-                null
-            ).cache()
-        }.exceptionOrNull()
-}
-
-object ChunkedDownloader {
-    fun contentLength(url: String, userAgent: String): Long {
-        Regex("[?&]clen=(\\d+)").find(url)?.groupValues?.get(1)?.toLongOrNull()?.let { return it }
-        return runCatching {
-            val c = (URL(url).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 4000
-                readTimeout = 4000
-                setRequestProperty("User-Agent", userAgent)
-                            setRequestProperty("Accept-Encoding", "identity")
-                            setRequestProperty("Referer", "https://www.youtube.com/")
-                setRequestProperty("Range", "bytes=0-0")
-            }
-            val total = c.getHeaderField("Content-Range")?.substringAfter('/')?.toLongOrNull() ?: -1L
-            c.inputStream.close()
-            total
-        }.getOrDefault(-1L)
-    }
-
-    fun download(url: String, userAgent: String, total: Long, onProgress: (Float) -> Unit): ByteArray {
-        val parts = if (total < 1_000_000L) 3 else 6
-        val chunk = (total + parts - 1) / parts
-        val out = ByteArray(total.toInt())
-        val received = AtomicLong(0)
-        val lastReport = AtomicLong(0)
-        val pool = Executors.newFixedThreadPool(parts)
-        try {
-            val futures = (0 until parts).map { i ->
-                pool.submit(Callable<Unit> {
-                    val start = i * chunk
-                    val end = minOf(total - 1, start + chunk - 1)
-                    if (start <= end) {
-                        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                            connectTimeout = 6000
-                            readTimeout = 12000
-                            setRequestProperty("User-Agent", userAgent)
-                            setRequestProperty("Accept-Encoding", "identity")
-                            setRequestProperty("Referer", "https://www.youtube.com/")
-                            setRequestProperty("Range", "bytes=$start-$end")
-                        }
-                        if (conn.responseCode != 206) throw IOException("Range request HTTP ${conn.responseCode}")
-                        var pos = start.toInt()
-                        conn.inputStream.use { input ->
-                            val buf = ByteArray(65536)
-                            while (true) {
-                                val n = input.read(buf)
-                                if (n < 0) break
-                                System.arraycopy(buf, 0, out, pos, n)
-                                pos += n
-                                val done = received.addAndGet(n.toLong())
-                                val now = System.currentTimeMillis()
-                                if (now - lastReport.get() >= 120) {
-                                    lastReport.set(now)
-                                    onProgress((done.toFloat() / total).coerceIn(0f, 1f))
-                                }
-                            }
-                        }
-                    }
-                })
-            }
-            futures.forEach { it.get() }
-        } finally {
-            pool.shutdownNow()
-        }
-        return out
-    }
-}

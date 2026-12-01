@@ -1,7 +1,7 @@
 package com.example.kilo.discovery.mixes
 
 import android.content.SharedPreferences
-import com.example.kilo.SongItemClean
+import com.example.kilo.companion.SongItemClean
 import com.example.kilo.discovery.DiscoveryMix
 import com.example.kilo.discovery.discoveryKey
 import org.json.JSONArray

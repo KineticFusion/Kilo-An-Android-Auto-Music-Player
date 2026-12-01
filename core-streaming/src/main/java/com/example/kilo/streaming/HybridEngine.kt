@@ -2,6 +2,9 @@ package com.example.kilo.streaming
 
 import android.content.Context
 import android.util.Log
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -22,10 +25,29 @@ object HybridEngine {
         suspend fun resolveYouTubeStream(videoId: String): ResolvedStream?
     }
 
+    /** Playback data for song recovery operations. */
+    data class PlaybackData(
+        val videoDetails: VideoDetails? = null
+    )
+
+    /** Video details from YouTube. */
+    data class VideoDetails(
+        val videoId: String = "",
+        val title: String = "",
+        val lengthSeconds: Int = 0,
+        val author: String = "",
+        val viewCount: Long = 0,
+        val thumbnailUrl: String = ""
+    )
+
     @Volatile
     private var ytBridge: LegacyYouTubeBridge? = null
 
     private val activeLeaseCache = ConcurrentHashMap<String, ResolvedStream>()
+    private val streamUrlCache = ConcurrentHashMap<String, String>()
+    private val authFingerprintCache = ConcurrentHashMap<String, String>()
+    private val relatedSongsCache = ConcurrentHashMap<String, List<HybridTrack>>()
+    private val trackDurationCache = ConcurrentHashMap<String, Long>()
 
     fun attachYouTubeBridge(bridge: LegacyYouTubeBridge) {
         ytBridge = bridge
@@ -204,5 +226,72 @@ object HybridEngine {
         activeLeaseCache.remove(canonicalId)
         val (prefix, _) = HybridTrack.parsePrefix(canonicalId)
         HybridSourceRegistry.getProvider(prefix)?.invalidateTrack(canonicalId)
+    }
+
+    /** Fetch video duration from YouTube. */
+    suspend fun fetchVideoDuration(videoId: String): Int? = withContext(Dispatchers.IO) {
+        // TODO: Implement actual YouTube duration fetch
+        null
+    }
+
+    /** Update local track duration in database. */
+    fun updateLocalTrackDuration(canonicalId: String, durationMs: Long) {
+        trackDurationCache[canonicalId] = durationMs
+    }
+
+    /** Check if related songs are cached for a track. */
+    fun hasRelatedSongs(canonicalId: String): Boolean {
+        return relatedSongsCache.containsKey(canonicalId)
+    }
+
+    /** Fetch related songs from YouTube. */
+    suspend fun fetchRelatedSongs(context: Context, canonicalId: String): List<HybridTrack> = withContext(Dispatchers.IO) {
+        // TODO: Implement actual related songs fetch
+        emptyList()
+    }
+
+    /** Store related songs in cache. */
+    fun storeRelatedSongs(canonicalId: String, relatedSongs: List<HybridTrack>) {
+        relatedSongsCache[canonicalId] = relatedSongs
+    }
+
+    /** Get current auth fingerprint for stream URLs. */
+    fun getAuthFingerprint(): String {
+        return authFingerprintCache.values.firstOrNull() ?: ""
+    }
+
+    /** Check if stream URL is expired or near expiry. */
+    fun isExpiredOrNearExpiredStreamUrl(url: String): Boolean {
+        val cachedUrl = streamUrlCache.values.firstOrNull { it == url }
+        return cachedUrl == null // Treat unknown URLs as potentially expired
+    }
+
+    /** Invalidate cached stream URLs for a media ID. */
+    fun invalidateCachedStreamUrls(mediaId: String) {
+        streamUrlCache.remove(mediaId)
+    }
+
+    /** Clear all playback auth caches. */
+    fun clearPlaybackAuthCaches() {
+        authFingerprintCache.clear()
+        streamUrlCache.clear()
+    }
+
+    /** Check if error is a bot detection exception. */
+    fun isBotDetectionException(error: PlaybackException): Boolean {
+        // TODO: Implement actual bot detection check
+        return false
+    }
+
+    /** Check if error is a bad stream player response exception. */
+    fun isBadStreamPlayerResponseException(error: PlaybackException): Boolean {
+        // TODO: Implement actual bad response check
+        return false
+    }
+
+    /** Recover from bad stream player response. */
+    fun recoverFromBadStreamPlayerResponse(mediaId: String) {
+        // TODO: Implement recovery logic
+        invalidateCachedStreamUrls(mediaId)
     }
 }

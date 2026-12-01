@@ -18,6 +18,15 @@
     <string name="action_like">Like</string>
     <string name="action_dislike">Dislike</string>
     <string name="now_playing">Now playing</string>
+
+    <!-- Floating Mini Player -->
+    <string name="floating_player_artwork">Track artwork</string>
+    <string name="floating_player_play_pause">Play or pause</string>
+    <string name="floating_player_previous">Previous track</string>
+    <string name="floating_player_next">Next track</string>
+    <string name="floating_player_dismiss">Dismiss floating player</string>
+    <string name="floating_player_drag">Drag to move</string>
+
     <string-array name="kiloAudioSearchQueries">
         <item>play $songQuery</item>
         <item>start playing $songQuery</item>

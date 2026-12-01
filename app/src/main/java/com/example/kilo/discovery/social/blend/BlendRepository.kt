@@ -1,6 +1,6 @@
 package com.example.kilo.discovery.social.blend
 
-import com.example.kilo.SongItemClean
+import com.example.kilo.companion.SongItemClean
 
 class BlendRepository {
     private val blends = linkedMapOf<String, List<SongItemClean>>()

@@ -1,7 +1,7 @@
 package com.example.kilo.search.preparation
 
 import android.content.Context
-import com.example.kilo.SongItemClean
+import com.example.kilo.companion.SongItemClean
 
 /** Search fast lane: cache query results and prepare the first ten through the shared pipeline. */
 object SearchWarmupEngine {

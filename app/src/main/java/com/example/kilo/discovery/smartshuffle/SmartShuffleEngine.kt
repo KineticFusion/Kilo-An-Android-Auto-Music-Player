@@ -1,6 +1,6 @@
 package com.example.kilo.discovery.smartshuffle
 
-import com.example.kilo.SongItemClean
+import com.example.kilo.companion.SongItemClean
 import com.example.kilo.discovery.discoveryEnergy
 import com.example.kilo.discovery.discoveryGenreAffinity
 import com.example.kilo.discovery.discoveryKey
@@ -19,12 +19,12 @@ class SmartShuffleEngine(
     ): List<SongItemClean> {
         if (playlist.isEmpty()) return emptyList()
         val dna = analyzer.analyze(playlist, playlistId)
-        val sourceIds = playlist.mapTo(mutableSetOf(), ::discoveryKey)
+        val sourceIds = playlist.mapTo(mutableSetOf()) { discoveryKey(it) }
         val clean = candidates.asSequence()
-            .filter { it.videoId.isNotBlank() || it.isDownloaded }
-            .filterNot { discoveryKey(it) in sourceIds || it.id in excludedIds || it.videoId in excludedIds }
-            .distinctBy(::discoveryKey)
-            .sortedByDescending { candidate ->
+            .filter { s: SongItemClean -> s.videoId.isNotBlank() || s.isDownloaded }
+            .filterNot { s: SongItemClean -> discoveryKey(s) in sourceIds || s.id in excludedIds || s.videoId in excludedIds }
+            .distinctBy { discoveryKey(it) }
+            .sortedByDescending { candidate: SongItemClean ->
                 val artist = candidate.artist.split(',', '&', '/').map { it.trim().lowercase() }
                 val artistAffinity = artist.maxOfOrNull { dna.artistWeights[it] ?: 0f } ?: 0f
                 val candidateTokens = normalizeDiscoveryText("${candidate.title} ${candidate.album}")

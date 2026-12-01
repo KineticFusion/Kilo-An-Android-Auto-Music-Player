@@ -151,8 +151,8 @@ object StreamRequestDiagnostics {
 object StreamRequestPolicy {
     fun httpFactory(): DefaultHttpDataSource.Factory = DefaultHttpDataSource.Factory()
         .setAllowCrossProtocolRedirects(true)
-        .setConnectTimeoutMs(6_000)
-        .setReadTimeoutMs(30_000)
+        .setConnectTimeoutMs(10_000)
+        .setReadTimeoutMs(10_000)
 
     fun headers(info: StreamInfo): Map<String, String> {
         val host = Uri.parse(info.url).host.orEmpty()

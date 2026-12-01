@@ -1,7 +1,7 @@
 package com.example.kilo.spotify.matching
 
 import com.example.kilo.spotify.SpotifyTrack
-import com.example.kilo.SongItemClean
+import com.example.kilo.companion.SongItemClean
 import kotlin.math.abs
 
 object TrackMatcher {

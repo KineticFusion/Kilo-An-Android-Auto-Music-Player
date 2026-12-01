@@ -18,7 +18,7 @@ import androidx.compose.ui.Modifier
 import kotlin.math.max
 import com.example.kilo.streaming.ResolvedStream
 import com.example.kilo.streaming.HybridTrack
-import com.example.kilo.SongItemClean
+import com.example.kilo.companion.SongItemClean
 
 // Type alias to reference SpotifyApiClient.SpotifyTrack
 typealias SpotifyApiTrack = com.example.kilo.spotify.SpotifyTrack

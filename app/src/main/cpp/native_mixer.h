@@ -88,6 +88,15 @@ public:
     int32_t getSampleRate() const { return sampleRate_; }
     int32_t getChannelCount() const { return channelCount_; }
 
+    /**
+     * Set vocal level for karaoke Mid-Side DSP.
+     * 0.0 = full karaoke (vocals removed via center cancellation), 1.0 = original vocals.
+     * Thread-safe: called from Kotlin (producer thread), read from audio thread.
+     */
+    void setVocalLevel(float level) {
+        vocalLevel_.store(level, std::memory_order_release);
+    }
+
 private:
     // Audio parameters
     int32_t sampleRate_ = 48000;
@@ -113,6 +122,10 @@ private:
     SmoothedFloat automixFreqSmoother_{20.0f, 10.0f, 48000.0f}; // 10ms smoothing
     std::atomic<float> automixFreqTarget_{20.0f};
 
+    // Karaoke vocal level for Mid-Side DSP (0.0 = karaoke, 1.0 = original)
+    // Atomic for thread-safe access from Kotlin (producer) to audio thread
+    std::atomic<float> vocalLevel_{1.0f};
+
     // Oboe output stream (raw pointer to avoid circular dependency)
     class OboeAudioStream* oboeStream_ = nullptr;
     std::mutex streamMutex_;
@@ -122,6 +135,33 @@ private:
         // Fast tanh approximation: x * (27 + x^2) / (27 + 9*x^2)
         // Or use std::tanh for accuracy
         return std::tanh(x);
+    }
+
+    // Mid-Side karaoke DSP (center channel cancellation with bass preservation)
+    // Implements the same logic as DspVocalRemover.kt for instant fallback when AI stems unavailable
+    inline void processKaraokeDsp(float& outL, float& outR, float inL, float inR, float vocalLevel) {
+        // Mid-Side decomposition
+        const float mid = (inL + inR) * 0.5f;        // Center (vocals + bass)
+        const float side = (inL - inR) * 0.5f;       // Stereo difference (instruments)
+
+        // 1-pole low-pass filter on mid to preserve bass (<200 Hz at 48kHz)
+        // alpha = 0.025f ≈ 200Hz cutoff at 48kHz
+        // Use a static thread-local state for the filter
+        static thread_local float lowMid = 0.0f;
+        constexpr float alpha = 0.025f;
+        lowMid += alpha * (mid - lowMid);
+        const float highMid = mid - lowMid;          // Vocal frequency range
+
+        // Blend: lowMid (bass) always kept, highMid scaled by vocalLevel
+        const float centerKeep = lowMid + highMid * vocalLevel;
+
+        // Reconstruct stereo
+        outL = centerKeep + side;
+        outR = centerKeep - side;
+
+        // Soft clip to prevent digital clipping
+        outL = softClip(outL);
+        outR = softClip(outR);
     }
 
     // Process one frame of crossfade with equal-power curves

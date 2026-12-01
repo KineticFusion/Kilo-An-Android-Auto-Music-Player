@@ -23,6 +23,9 @@ dependencies {
     implementation("androidx.media3:media3-datasource:1.4.1")
     implementation("androidx.media3:media3-database:1.4.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    implementation(libs.kotlinx.serialization.json)
+    implementation(libs.okhttp)
+    implementation(libs.okhttp.urlconnection)
     // Google Tink for AES-256-GCM encryption backed by Android Keystore
     implementation("com.google.crypto.tink:tink-android:1.12.0")
 }

@@ -2,9 +2,14 @@ package com.example.kilo
 
 import android.util.Log
 import android.webkit.CookieManager
-import androidx.compose.ui.graphics.Color
+import com.example.kilo.companion.SongItemClean
+import com.example.kilo.models.HomeShelf
+import com.example.kilo.models.ArtistItem
+import com.example.kilo.models.HomeShelfOption
 import com.example.kilo.streaming.StreamInfo
+import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import org.schabi.newpipe.extractor.playlist.PlaylistInfo
@@ -23,6 +28,8 @@ import java.net.URLEncoder
 import java.security.MessageDigest
 import java.util.Locale
 import java.util.concurrent.Callable
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
@@ -53,7 +60,7 @@ object YtRepo {
         ?: "US"
 
     val paletteColors = listOf(
-        Color(0xFFFF7043), Color(0xFFAB47BC), Color(0xFF26A69A), Color(0xFF42A5F5), Color(0xFFFFCA28)
+        0xFFFF7043.toLong(), 0xFFAB47BC.toLong(), 0xFF26A69A.toLong(), 0xFF42A5F5.toLong(), 0xFFFFCA28.toLong()
     )
 
     private class StreamClient(
@@ -66,6 +73,15 @@ object YtRepo {
 
     private val streamClients = listOf(
         StreamClient(
+            "VISIONOS", "1.0.0",
+            "com.google.visionos.youtube/1.0.0 (VisionPro; U; CPU visionOS 2_0 like Mac OS X;)",
+            "101",
+            mapOf(
+                "deviceMake" to "Apple", "deviceModel" to "VisionPro", "osName" to "visionOS",
+                "osVersion" to "2.0"
+            )
+        ),
+        StreamClient(
             "ANDROID_VR", "1.65.10",
             "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
             "28",
@@ -75,19 +91,48 @@ object YtRepo {
             )
         ),
         StreamClient(
-            "IOS", "20.10.4",
-            "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
-            "5",
-            mapOf(
-                "deviceMake" to "Apple", "deviceModel" to "iPhone16,2", "osName" to "iPhone",
-                "osVersion" to "18.3.2.22D82"
-            )
+            "WEB_REMIX", WEB_REMIX_VERSION,
+            WEB_UA,
+            "67",
+            emptyMap()
         )
     )
 
     /** A bounded race for the two legacy player clients; never serially waits on both. */
     private val legacyStreamPool = Executors.newFixedThreadPool(2) { task ->
         Thread(task, "kilo-legacy-stream").apply { isDaemon = true }
+    }
+
+    private val streamUrlCache = ConcurrentHashMap<String, StreamInfo>()
+    private val inFlightStreams = ConcurrentHashMap<String, CompletableFuture<StreamInfo?>>()
+    private val sharedWarmupClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectionPool(ConnectionPool(8, 5, TimeUnit.MINUTES))
+            .connectTimeout(4, TimeUnit.SECONDS)
+            .readTimeout(6, TimeUnit.SECONDS)
+            .build()
+    }
+
+    fun prewarmPlaybackConnections() {
+        listOf(
+            "https://music.youtube.com/generate_204",
+            "https://www.youtube.com/generate_204"
+        ).forEach { target ->
+            runCatching {
+                val req = Request.Builder().url(target).head().header("User-Agent", WEB_UA).build()
+                sharedWarmupClient.newCall(req).execute().close()
+            }
+        }
+    }
+
+    fun prefetchStreamUrl(videoId: String): StreamInfo? {
+        if (videoId.isBlank()) return null
+        return fetchStream(videoId)
+    }
+
+    fun invalidateStream(videoId: String) {
+        if (videoId.isBlank()) return
+        streamUrlCache.remove(videoId)
     }
 
     init {
@@ -569,16 +614,38 @@ object YtRepo {
     }
 
     fun fetchStream(videoId: String): StreamInfo? {
-        val startedAt = System.nanoTime()
-        fetchStreamNewPipe(videoId)?.let { return it }
-        Log.w(TAG, "streamResolve stage=newpipe_miss id=$videoId durationMs=${(System.nanoTime() - startedAt) / 1_000_000L}; trying bounded legacy race")
-        val fallbackStartedAt = System.nanoTime()
-        return fetchStreamLegacy(videoId).also { result ->
-            Log.i(
-                TAG,
-                "streamResolve stage=legacy_race id=$videoId durationMs=${(System.nanoTime() - fallbackStartedAt) / 1_000_000L} " +
-                    "result=${if (result == null) "miss" else "ready"} totalMs=${(System.nanoTime() - startedAt) / 1_000_000L}"
-            )
+        if (videoId.isBlank()) return null
+        val now = System.currentTimeMillis()
+        streamUrlCache[videoId]?.let { cached ->
+            if (cached.expiresAtEpochMs > now + 60_000L) {
+                return cached
+            }
+            streamUrlCache.remove(videoId, cached)
+        }
+
+        val createdFuture = CompletableFuture<StreamInfo?>()
+        val existingFuture = inFlightStreams.putIfAbsent(videoId, createdFuture)
+        if (existingFuture != null) {
+            return runCatching { existingFuture.get(9, TimeUnit.SECONDS) }.getOrNull()
+        }
+
+        return try {
+            val resolved = fetchStreamNewPipe(videoId) ?: fetchStreamLegacy(videoId)
+            val cached = resolved?.let { info ->
+                val ttl = if (info.expiresAtEpochMs > now + 60_000L) {
+                    info.expiresAtEpochMs
+                } else {
+                    now + 4L * 3600_000L
+                }
+                info.copy(expiresAtEpochMs = ttl).also { streamUrlCache[videoId] = it }
+            }
+            createdFuture.complete(cached)
+            cached
+        } catch (e: Throwable) {
+            createdFuture.complete(null)
+            null
+        } finally {
+            inFlightStreams.remove(videoId, createdFuture)
         }
     }
 
@@ -602,16 +669,41 @@ object YtRepo {
                         it.content.isNotEmpty()
                 }
             if (audioStreams.isEmpty()) return null
-            val best = audioStreams
-                .filter { it.format?.name?.contains("m4a", ignoreCase = true) == true }
-                .maxByOrNull { it.averageBitrate }
-                ?: audioStreams.maxByOrNull { it.averageBitrate }
-                ?: return null
-            val fmt = if (best.format?.name?.lowercase()?.contains("opus") == true) "Opus" else "AAC"
+            // Prefer highest-bitrate audio-only Opus (itag 251) or AAC (itag 140/141)
+            val best = audioStreams.maxWithOrNull(
+                compareBy<org.schabi.newpipe.extractor.stream.AudioStream> { it.averageBitrate }
+                    .thenBy { it.itag == 251 || it.itag == 141 || it.itag == 140 }
+            ) ?: return null
+            val fmt = if (best.format?.name?.lowercase()?.contains("opus") == true || best.itag == 251) "Opus" else "AAC"
             val kbps = (best.averageBitrate / 1000).coerceAtLeast(128)
+            val ua = userAgentFor(best.content)
+            val uri = android.net.Uri.parse(best.content)
+            val expireMs = uri.getQueryParameter("expire")?.toLongOrNull()?.let { it * 1000L - 10 * 60_000L }
+                ?: (System.currentTimeMillis() + 60 * 60_000L)
+            val isWeb = uri.getQueryParameter("c").orEmpty().startsWith("WEB", ignoreCase = true)
+            val headers = if (isWeb) {
+                mapOf(
+                    "User-Agent" to ua,
+                    "Origin" to "https://www.youtube.com",
+                    "Referer" to "https://www.youtube.com/",
+                    "Accept-Encoding" to "identity"
+                )
+            } else {
+                mapOf("User-Agent" to ua, "Accept-Encoding" to "identity")
+            }
             StreamInfo(
-                best.content, "$fmt • 48.0 kHz • $kbps kbps • Stereo", userAgentFor(best.content),
-                bitrateKbps = kbps
+                url = best.content,
+                codec = "$fmt • 48.0 kHz • $kbps kbps • Stereo",
+                userAgent = ua,
+                requestHeaders = headers,
+                bitrateKbps = kbps,
+                expiresAtEpochMs = expireMs,
+                videoId = videoId,
+                clientId = uri.getQueryParameter("c").orEmpty().ifBlank { "NEWPIPE" },
+                itag = best.itag,
+                mime = best.format?.mimeType.orEmpty(),
+                contentLength = uri.getQueryParameter("clen")?.toLongOrNull(),
+                origin = com.example.kilo.streaming.StreamOrigin.REPOSITORY_FALLBACK
             )
         } catch (e: Exception) {
             Log.e(TAG, "NewPipe stream extract failed for $videoId", e)
@@ -620,23 +712,19 @@ object YtRepo {
     }
 
     private fun fetchStreamLegacy(videoId: String): StreamInfo? {
-        val calls = streamClients.map { client ->
-            Callable {
-                fetchStreamLegacy(videoId, client) ?: throw IllegalStateException("${client.name}: no playable stream")
-            }
+        for (client in streamClients) {
+            val resolved = fetchStreamLegacy(videoId, client)
+            if (resolved != null) return resolved
         }
-        return runCatching {
-            legacyStreamPool.invokeAny(calls, 4_500, TimeUnit.MILLISECONDS)
-        }.getOrElse { error ->
-            Log.w(TAG, "legacy stream clients timed out or failed id=$videoId", error)
-            null
-        }
+        Log.w(TAG, "legacy stream clients all failed id=$videoId")
+        return null
     }
 
     private fun fetchStreamLegacy(videoId: String, client: StreamClient): StreamInfo? {
         var conn: HttpURLConnection? = null
         return try {
-            conn = (URL("$ORIGIN/youtubei/v1/player?prettyPrint=false")
+            val baseOrigin = if (client.name == "WEB_REMIX") ORIGIN else "https://www.youtube.com"
+            conn = (URL("$baseOrigin/youtubei/v1/player?prettyPrint=false")
                 .openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 doOutput = true
@@ -644,6 +732,8 @@ object YtRepo {
                 readTimeout = 3_500
                 setRequestProperty("Content-Type", "application/json")
                 setRequestProperty("User-Agent", client.userAgent)
+                setRequestProperty("Origin", baseOrigin)
+                setRequestProperty("Referer", "$baseOrigin/")
                 setRequestProperty("X-Goog-Api-Format-Version", "2")
                 setRequestProperty("X-YouTube-Client-Name", client.clientId)
                 setRequestProperty("X-YouTube-Client-Version", client.version)
@@ -677,22 +767,55 @@ object YtRepo {
             val formats = res.optJSONObject("streamingData")?.optJSONArray("adaptiveFormats") ?: return null
             var bestUrl = ""
             var bestBitrate = -1
+            var bestScore = -1
             var label = ""
             for (i in 0 until formats.length()) {
                 val f = formats.getJSONObject(i)
                 val mime = f.optString("mimeType")
                 val url = f.optString("url")
                 val br = f.optInt("bitrate", 0)
-                if (mime.startsWith("audio/") && url.isNotEmpty() && br > bestBitrate) {
-                    bestBitrate = br
-                    bestUrl = url
-                    val kbps = (br / 1000).coerceAtLeast(128)
-                    label = if (mime.contains("opus")) "Opus • 48.0 kHz • $kbps kbps • Stereo"
-                    else "AAC • 44.1 kHz • $kbps kbps • Stereo"
+                val itag = f.optInt("itag", 0)
+                if (mime.startsWith("audio/") && url.isNotEmpty()) {
+                    // Priority score: itag 251 (Opus high 160k) = 300k, itag 141 = 280k, itag 140 (AAC 128k) = 250k
+                    val score = when (itag) {
+                        251 -> 300000 + br
+                        141 -> 280000 + br
+                        140 -> 250000 + br
+                        else -> br
+                    }
+                    if (score > bestScore) {
+                        bestScore = score
+                        bestBitrate = br
+                        bestUrl = url
+                        val kbps = (br / 1000).coerceAtLeast(128)
+                        label = if (mime.contains("opus") || itag == 251) "Opus • 48.0 kHz • $kbps kbps • Stereo"
+                        else "AAC • 44.1 kHz • $kbps kbps • Stereo"
+                    }
                 }
             }
             bestUrl.takeIf(String::isNotEmpty)?.let {
-                StreamInfo(it, label, client.userAgent, bitrateKbps = bestBitrate / 1_000)
+                val headers = if (client.name == "WEB_REMIX") {
+                    mapOf(
+                        "User-Agent" to client.userAgent,
+                        "Referer" to "https://music.youtube.com/",
+                        "Origin" to "https://music.youtube.com",
+                        "Accept-Encoding" to "identity"
+                    )
+                } else {
+                    mapOf(
+                        "User-Agent" to client.userAgent,
+                        "Accept-Encoding" to "identity"
+                    )
+                }
+                StreamInfo(
+                    url = it,
+                    codec = label,
+                    userAgent = client.userAgent,
+                    requestHeaders = headers,
+                    bitrateKbps = bestBitrate / 1_000,
+                    videoId = videoId,
+                    clientId = client.name
+                )
             }
         } catch (e: Exception) {
             Log.e(TAG, "player(${client.name}) failed", e)
@@ -700,6 +823,52 @@ object YtRepo {
         } finally {
             conn?.disconnect()
         }
+    }
+
+    /**
+     * Fetches YouTube Music's native song-graph continuation queue using RDAMVM playlistId via /youtubei/v1/next.
+     */
+    fun fetchRadioContinuation(videoId: String): List<SongItemClean> {
+        val body = JSONObject().apply {
+            put("playlistId", "RDAMVM$videoId")
+            put("isNightmode", true)
+        }
+        val res = ytMusicPost("next", body) ?: return emptyList()
+        val songs = mutableListOf<SongItemClean>()
+        val playlistPanel = res.optJSONObject("contents")
+            ?.optJSONObject("singleColumnMusicWatchNextResultsRenderer")
+            ?.optJSONObject("tabbedRenderer")
+            ?.optJSONObject("watchNextTabbedResultsRenderer")
+            ?.optJSONArray("tabs")
+            ?.optJSONObject(0)
+            ?.optJSONObject("tabRenderer")
+            ?.optJSONObject("content")
+            ?.optJSONObject("musicQueueRenderer")
+            ?.optJSONObject("content")
+            ?.optJSONObject("playlistPanelRenderer")
+            ?.optJSONArray("contents") ?: return emptyList()
+
+        for (i in 0 until playlistPanel.length()) {
+            val item = playlistPanel.optJSONObject(i)?.optJSONObject("playlistPanelVideoRenderer") ?: continue
+            val vid = item.optString("videoId")
+            val title = runsText(item.optJSONObject("title")).firstOrNull().orEmpty()
+            val artist = runsText(item.optJSONObject("longBylineText")).firstOrNull().orEmpty()
+            val cover = item.optJSONObject("thumbnail")?.optJSONArray("thumbnails")
+                ?.let { thumbs -> (0 until thumbs.length()).mapNotNull { thumbs.optJSONObject(it)?.optString("url") }.lastOrNull() }.orEmpty()
+            if (vid.isNotBlank() && title.isNotBlank()) {
+                songs.add(
+                    SongItemClean(
+                        id = vid,
+                        videoId = vid,
+                        title = title,
+                        artist = artist,
+                        coverUrl = cover,
+                        album = "Radio"
+                    )
+                )
+            }
+        }
+        return songs
     }
 
     private fun collect(node: Any?, key: String, out: MutableList<JSONObject>) {

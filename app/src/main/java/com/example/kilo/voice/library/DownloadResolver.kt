@@ -1,7 +1,7 @@
 package com.example.kilo.voice.library
 
 import com.example.kilo.AppStateModel
-import com.example.kilo.SongItemClean
+import com.example.kilo.companion.SongItemClean
 
 class DownloadResolver {
     fun resolve(state: AppStateModel): List<SongItemClean> = state.downloadedSongs

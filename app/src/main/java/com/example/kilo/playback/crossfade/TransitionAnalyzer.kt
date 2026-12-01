@@ -1,7 +1,7 @@
 package com.example.kilo.playback.crossfade
 
 import androidx.media3.common.MediaItem
-import com.example.kilo.toSong
+import com.example.kilo.playback.media.toSong
 
 /** Uses cached catalog/analysis metadata only; it never blocks a transition on network analysis. */
 object TransitionAnalyzer {

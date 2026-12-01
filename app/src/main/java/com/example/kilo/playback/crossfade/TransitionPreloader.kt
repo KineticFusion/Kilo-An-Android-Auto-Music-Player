@@ -3,7 +3,7 @@ package com.example.kilo.playback.crossfade
 import android.content.Context
 import coil.imageLoader
 import coil.request.ImageRequest
-import com.example.kilo.SongItemClean
+import com.example.kilo.companion.SongItemClean
 import com.example.kilo.lyrics.LyricsManager
 
 /** Warms cheap next-track metadata while KILO's existing queue resolver warms the stream. */

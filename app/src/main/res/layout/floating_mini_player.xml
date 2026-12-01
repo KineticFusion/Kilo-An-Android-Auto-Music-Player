@@ -1,0 +1,140 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="72dp"
+    android:layout_height="72dp"
+    android:background="@drawable/floating_player_background"
+    android:elevation="8dp"
+    android:padding="4dp">
+
+    <!-- Artwork/Background -->
+    <ImageView
+        android:id="@+id/floating_artwork"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="centerCrop"
+        android:src="@drawable/ic_music_note"
+        android:contentDescription="@string/floating_player_artwork" />
+
+    <!-- Progress ring overlay -->
+    <View
+        android:id="@+id/floating_progress_ring"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/floating_progress_ring" />
+
+    <!-- Play/Pause button (centered when collapsed) -->
+    <ImageView
+        android:id="@+id/floating_play_pause"
+        android:layout_width="36dp"
+        android:layout_height="36dp"
+        android:layout_gravity="center"
+        android:src="@drawable/ic_play"
+        android:contentDescription="@string/floating_player_play_pause"
+        android:background="@drawable/floating_control_background"
+        android:padding="8dp" />
+
+    <!-- Track info (visible when expanded) -->
+    <LinearLayout
+        android:id="@+id/floating_track_info"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:orientation="vertical"
+        android:padding="8dp"
+        android:background="@drawable/floating_info_background"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/floating_title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/app_name"
+            android:textColor="@android:color/white"
+            android:textSize="12sp"
+            android:textStyle="bold"
+            android:maxLines="1"
+            android:ellipsize="end" />
+
+        <TextView
+            android:id="@+id/floating_artist"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text=""
+            android:textColor="#BBFFFFFF"
+            android:textSize="10sp"
+            android:maxLines="1"
+            android:ellipsize="end" />
+    </LinearLayout>
+
+    <!-- Progress bar (visible when expanded) -->
+    <SeekBar
+        android:id="@+id/floating_progress"
+        android:layout_width="match_parent"
+        android:layout_height="4dp"
+        android:layout_gravity="bottom"
+        android:max="100"
+        android:progress="0"
+        android:progressTint="@color/player_accent"
+        android:thumb="@null"
+        android:visibility="gone" />
+
+    <!-- Control buttons row (visible when expanded) -->
+    <LinearLayout
+        android:id="@+id/floating_controls"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:orientation="horizontal"
+        android:gravity="center"
+        android:padding="8dp"
+        android:visibility="gone">
+
+        <ImageView
+            android:id="@+id/floating_previous"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:layout_marginEnd="16dp"
+            android:src="@drawable/ic_skip_previous"
+            android:contentDescription="@string/floating_player_previous" />
+
+        <ImageView
+            android:id="@+id/floating_play_pause_expanded"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_marginEnd="16dp"
+            android:src="@drawable/ic_play"
+            android:contentDescription="@string/floating_player_play_pause"
+            android:background="@drawable/floating_control_background_large"
+            android:padding="8dp" />
+
+        <ImageView
+            android:id="@+id/floating_next"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:src="@drawable/ic_skip_next"
+            android:contentDescription="@string/floating_player_next" />
+    </LinearLayout>
+
+    <!-- Close button -->
+    <ImageView
+        android:id="@+id/floating_close"
+        android:layout_width="20dp"
+        android:layout_height="20dp"
+        android:layout_gravity="top|end"
+        android:layout_margin="4dp"
+        android:src="@drawable/ic_close"
+        android:contentDescription="@string/floating_player_dismiss"
+        android:alpha="0.6" />
+
+    <!-- Drag handle indicator -->
+    <ImageView
+        android:id="@+id/floating_drag_handle"
+        android:layout_width="16dp"
+        android:layout_height="16dp"
+        android:layout_gravity="top|start"
+        android:layout_margin="4dp"
+        android:src="@drawable/ic_drag_handle"
+        android:contentDescription="@string/floating_player_drag"
+        android:alpha="0.4"
+        android:visibility="gone" />
+</FrameLayout>

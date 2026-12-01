@@ -2,7 +2,7 @@ package com.example.kilo.lyrics
 
 import android.content.Context
 import com.example.kilo.LyricLine
-import com.example.kilo.SongItemClean
+import com.example.kilo.companion.SongItemClean
 
 /** Stable provider boundary for lyrics; network fallback remains in KILO's existing repository. */
 object LyricsRepository {

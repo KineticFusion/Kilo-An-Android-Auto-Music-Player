@@ -1,6 +1,6 @@
 package com.example.kilo.discovery.smartshuffle
 
-import com.example.kilo.SongItemClean
+import com.example.kilo.companion.SongItemClean
 
 class SmartShuffleRepository(private val feedback: DiscoveryFeedbackManager) {
     @Volatile private var catalogSnapshot: List<SongItemClean> = emptyList()
