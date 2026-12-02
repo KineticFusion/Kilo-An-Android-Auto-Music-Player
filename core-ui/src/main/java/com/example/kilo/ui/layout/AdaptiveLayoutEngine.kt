@@ -24,8 +24,9 @@ object AdaptiveLayoutEngine {
             DeviceClass.ANDROID_AUTO -> 1
         }
         val horizontalPadding = when (deviceClass) {
-            DeviceClass.COMPACT_PHONE -> 16
-            DeviceClass.STANDARD_PHONE, DeviceClass.LARGE_PHONE, DeviceClass.FOLDABLE_FOLDED -> 20
+            DeviceClass.COMPACT_PHONE -> 12
+            DeviceClass.STANDARD_PHONE -> 16
+            DeviceClass.LARGE_PHONE, DeviceClass.FOLDABLE_FOLDED -> 20
             DeviceClass.FOLDABLE_EXPANDED, DeviceClass.TABLET -> 28
             DeviceClass.LANDSCAPE_TABLET -> 36
             DeviceClass.DESKTOP_MODE -> 48
@@ -44,9 +45,9 @@ object AdaptiveLayoutEngine {
                 columns = columns,
                 horizontalPaddingDp = horizontalPadding,
                 maxContentWidthDp = maxWidth,
-                minimumCardWidthDp = if (columns >= 4) 200 else 164,
+                minimumCardWidthDp = if (columns >= 4) 200 else 156,
                 usePersistentPanels = deviceClass in setOf(DeviceClass.LANDSCAPE_TABLET, DeviceClass.DESKTOP_MODE),
-                useCompactHeaders = deviceClass == DeviceClass.COMPACT_PHONE
+                useCompactHeaders = deviceClass == DeviceClass.COMPACT_PHONE || window.heightDp < 700
             )
         )
     }

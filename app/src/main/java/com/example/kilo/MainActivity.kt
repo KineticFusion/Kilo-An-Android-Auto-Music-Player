@@ -2584,104 +2584,145 @@ fun VybeMainScaffold(vm: MainViewModel) {
                 .fillMaxSize()
                 .background(backdropBrush)
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .statusBarsPadding()
-                    .navigationBarsPadding()
-                    .padding(bottom = 148.dp)
-            ) {
-                BoxWithConstraints(Modifier.fillMaxSize()) {
-                    val configuration = LocalConfiguration.current
-                    val density = LocalDensity.current.density
-                    val window = WindowSizeResolver.resolve(
-                        widthDp = maxWidth.value.toInt(),
-                        heightDp = maxHeight.value.toInt(),
-                        density = density,
-                        foldState = FoldState.UNKNOWN,
-                        orientation = if (configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
-                            WindowOrientation.LANDSCAPE
-                        } else WindowOrientation.PORTRAIT
-                    )
-                    val adaptiveProfile = AdaptiveLayoutEngine.profile(window)
-                    CompositionLocalProvider(LocalAdaptiveLayoutProfile provides adaptiveProfile) {
-                        Box(
-                            Modifier.widthIn(max = adaptiveProfile.screen.maxContentWidthDp.dp)
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val configuration = LocalConfiguration.current
+                val density = LocalDensity.current.density
+                val window = WindowSizeResolver.resolve(
+                    widthDp = maxWidth.value.toInt(),
+                    heightDp = maxHeight.value.toInt(),
+                    density = density,
+                    foldState = FoldState.UNKNOWN,
+                    orientation = if (configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
+                        WindowOrientation.LANDSCAPE
+                    } else WindowOrientation.PORTRAIT
+                )
+                val adaptiveProfile = AdaptiveLayoutEngine.profile(window)
+                val hasMiniPlayer = state.uiCustomizations["showMiniPlayer"] != false &&
+                    state.playlist.isNotEmpty() &&
+                    state.activeSong.id.isNotBlank()
+                val useNavRail = adaptiveProfile.isExpanded
+                val isCompactPhone = adaptiveProfile.deviceClass.name == "COMPACT_PHONE"
+                val bottomContentPadding = when {
+                    useNavRail && hasMiniPlayer -> 82.dp
+                    useNavRail -> 16.dp
+                    hasMiniPlayer && adaptiveProfile.screen.useCompactHeaders -> 132.dp
+                    hasMiniPlayer -> 140.dp
+                    adaptiveProfile.screen.useCompactHeaders -> 70.dp
+                    else -> 78.dp
+                }
+
+                CompositionLocalProvider(LocalAdaptiveLayoutProfile provides adaptiveProfile) {
+                    Box(Modifier.fillMaxSize()) {
+                        Row(
+                            modifier = Modifier
                                 .fillMaxSize()
-                                .align(Alignment.TopCenter)
+                                .statusBarsPadding()
+                                .navigationBarsPadding()
                         ) {
-                            AnimatedContent(
-                                targetState = state.currentScreen,
-                                transitionSpec = {
-                                    (fadeIn(tween(130, easing = FastOutSlowInEasing)) +
-                                        slideInVertically(tween(160, easing = FastOutSlowInEasing)) { 18 }) togetherWith
-                                        fadeOut(tween(90))
-                                },
-                                label = "kiloScreenTab"
-                            ) { screen ->
-                            when (screen) {
-                                ScreenNav.HOME -> PersonalizedHomeScreen(vm)
-                                ScreenNav.EXPLORE -> KiloBrowseScreen(vm)
-                                ScreenNav.LIBRARY -> LibraryScreen(vm)
-                                ScreenNav.SEARCH -> SearchScreen(vm)
-                                ScreenNav.YOU -> YouScreen(vm)
-                                ScreenNav.OFFLINE -> OfflineMusicScreen(vm)
-                                ScreenNav.RADIO -> RadioScreen(vm)
-                                ScreenNav.SETTINGS -> BitChordSettingsScreen(vm)
-                                ScreenNav.APPEARANCE -> AppearanceScreen(vm)
-                                ScreenNav.APP_APPEARANCE -> AppAppearanceScreen(vm)
-                                ScreenNav.HOME_LAYOUT -> HomeLayoutScreen(vm)
-                                ScreenNav.PLAYBACK_SETTINGS -> PlaybackSettingsScreen(vm)
-                                ScreenNav.ABOUT_UPDATES -> AboutUpdatesScreen(vm)
-                                ScreenNav.ANDROID_AUTO_SETTINGS -> AndroidAutoSettingsScreen(vm)
-                                ScreenNav.PLAYER_STYLES -> PlayerStylesScreen(vm)
-                                ScreenNav.EQUALIZER -> EqualizerScreen(vm)
-                                ScreenNav.SOURCES -> SourcesScreen(vm)
-                                ScreenNav.V2_ROADMAP -> V2RoadmapScreen(vm)
-                                ScreenNav.BROWSE_CATEGORY -> BrowseCategoryResultsScreen(vm)
-                                ScreenNav.ARTISTS -> ArtistsBrowseScreen(vm)
-                                ScreenNav.ARTIST_DETAIL -> ArtistDetailScreen(vm)
-                                ScreenNav.PLAYLIST_DETAIL -> PlaylistDetailScreen(vm)
-                                ScreenNav.OFFICIAL_PLAYLISTS -> OfficialPlaylistsScreen(vm)
-                                ScreenNav.SPOTIFY_WEBVIEW -> SpotifyWebViewScreen(vm)
-                                ScreenNav.SPOTIFY_ALBUM_DETAIL -> SpotifyAlbumDetailScreen(vm)
-                                ScreenNav.SPOTIFY_PLAYLIST_DETAIL -> SpotifyPlaylistDetailScreen(vm)
-                                ScreenNav.SEARCH_RESULTS -> SearchScreen(vm)
-                                ScreenNav.KARAOKE -> KiloSingModeScreen(vm)
-                                ScreenNav.SING -> KiloSingModeScreen(vm)
-                                else -> PersonalizedHomeScreen(vm)
+                            if (useNavRail) {
+                                BitChordNavigationRail(
+                                    state = state,
+                                    vm = vm,
+                                    modifier = Modifier
+                                        .fillMaxHeight()
+                                        .padding(start = 10.dp, top = 8.dp, bottom = 10.dp)
+                                )
                             }
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .padding(bottom = bottomContentPadding)
+                            ) {
+                                Box(
+                                    Modifier
+                                        .widthIn(max = adaptiveProfile.screen.maxContentWidthDp.dp)
+                                        .fillMaxSize()
+                                        .align(Alignment.TopCenter)
+                                ) {
+                                    AnimatedContent(
+                                        targetState = state.currentScreen,
+                                        transitionSpec = {
+                                            (fadeIn(tween(130, easing = FastOutSlowInEasing)) +
+                                                slideInVertically(tween(160, easing = FastOutSlowInEasing)) { 18 }) togetherWith
+                                                fadeOut(tween(90))
+                                        },
+                                        label = "kiloScreenTab"
+                                    ) { screen ->
+                                        when (screen) {
+                                            ScreenNav.HOME -> PersonalizedHomeScreen(vm)
+                                            ScreenNav.EXPLORE -> KiloBrowseScreen(vm)
+                                            ScreenNav.LIBRARY -> LibraryScreen(vm)
+                                            ScreenNav.SEARCH -> SearchScreen(vm)
+                                            ScreenNav.YOU -> YouScreen(vm)
+                                            ScreenNav.OFFLINE -> OfflineMusicScreen(vm)
+                                            ScreenNav.RADIO -> RadioScreen(vm)
+                                            ScreenNav.SETTINGS -> BitChordSettingsScreen(vm)
+                                            ScreenNav.APPEARANCE -> AppearanceScreen(vm)
+                                            ScreenNav.APP_APPEARANCE -> AppAppearanceScreen(vm)
+                                            ScreenNav.HOME_LAYOUT -> HomeLayoutScreen(vm)
+                                            ScreenNav.PLAYBACK_SETTINGS -> PlaybackSettingsScreen(vm)
+                                            ScreenNav.ABOUT_UPDATES -> AboutUpdatesScreen(vm)
+                                            ScreenNav.ANDROID_AUTO_SETTINGS -> AndroidAutoSettingsScreen(vm)
+                                            ScreenNav.PLAYER_STYLES -> PlayerStylesScreen(vm)
+                                            ScreenNav.EQUALIZER -> EqualizerScreen(vm)
+                                            ScreenNav.SOURCES -> SourcesScreen(vm)
+                                            ScreenNav.V2_ROADMAP -> V2RoadmapScreen(vm)
+                                            ScreenNav.BROWSE_CATEGORY -> BrowseCategoryResultsScreen(vm)
+                                            ScreenNav.ARTISTS -> ArtistsBrowseScreen(vm)
+                                            ScreenNav.ARTIST_DETAIL -> ArtistDetailScreen(vm)
+                                            ScreenNav.PLAYLIST_DETAIL -> PlaylistDetailScreen(vm)
+                                            ScreenNav.OFFICIAL_PLAYLISTS -> OfficialPlaylistsScreen(vm)
+                                            ScreenNav.SPOTIFY_WEBVIEW -> SpotifyWebViewScreen(vm)
+                                            ScreenNav.SPOTIFY_ALBUM_DETAIL -> SpotifyAlbumDetailScreen(vm)
+                                            ScreenNav.SPOTIFY_PLAYLIST_DETAIL -> SpotifyPlaylistDetailScreen(vm)
+                                            ScreenNav.SEARCH_RESULTS -> SearchScreen(vm)
+                                            ScreenNav.KARAOKE -> KiloSingModeScreen(vm)
+                                            ScreenNav.SING -> KiloSingModeScreen(vm)
+                                            else -> PersonalizedHomeScreen(vm)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .navigationBarsPadding()
+                                .padding(
+                                    start = if (useNavRail) 96.dp else if (isCompactPhone) 8.dp else 12.dp,
+                                    end = if (isCompactPhone) 8.dp else 12.dp,
+                                    top = 4.dp,
+                                    bottom = 6.dp
+                                ),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            AnimatedVisibility(
+                                visible = hasMiniPlayer,
+                                enter = fadeIn(tween(180)) + slideInVertically(tween(220)) { it / 2 },
+                                exit = fadeOut(tween(140)) + slideOutVertically(tween(160)) { it / 2 }
+                            ) {
+                                Box(Modifier.widthIn(max = if (useNavRail) 580.dp else 620.dp)) {
+                                    BitchordFloatingMiniPlayer(
+                                        state = state,
+                                        vm = vm,
+                                        onExpand = { vm.setFullScreenPlayer(true) }
+                                    )
+                                }
+                            }
+
+                            if (!useNavRail) {
+                                Box(Modifier.widthIn(max = 560.dp)) {
+                                    BitChordBottomNavPill(state = state, vm = vm)
+                                }
                             }
                         }
                     }
                 }
             }
-
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                AnimatedVisibility(
-                    visible = state.uiCustomizations["showMiniPlayer"] != false &&
-                        state.playlist.isNotEmpty() &&
-                        state.activeSong.id.isNotBlank(),
-                    enter = fadeIn(tween(180)) + slideInVertically(tween(220)) { it / 2 },
-                    exit = fadeOut(tween(140)) + slideOutVertically(tween(160)) { it / 2 }
-                ) {
-                    BitchordFloatingMiniPlayer(
-                        state = state,
-                        vm = vm,
-                        onExpand = { vm.setFullScreenPlayer(true) }
-                    )
-                }
-
-                BitChordBottomNavPill(state = state, vm = vm)
-            }
-
         }
     }
 }
@@ -6094,17 +6135,25 @@ fun BitChordBottomNavPill(state: AppStateModel, vm: MainViewModel) {
     val navShape = if (isEdge) RoundedCornerShape(0.dp) else primaryCardShape(skin)
     val selectedTab = TabNavigation.getParentTab(state.currentScreen)
     val tourRegistry = LocalTourAnchorRegistry.current
+    val adaptive = LocalAdaptiveLayoutProfile.current
+    val narrowBarPhone = (adaptive?.window?.widthDp ?: LocalConfiguration.current.screenWidthDp) < 380
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(if (skin.layoutFamily == 3) 70.dp else if (state.showTabLabels) 64.dp else 54.dp)
+            .height(
+                when {
+                    skin.layoutFamily == 3 -> if (narrowBarPhone) 62.dp else 70.dp
+                    state.showTabLabels -> if (narrowBarPhone) 56.dp else 64.dp
+                    else -> if (narrowBarPhone) 48.dp else 54.dp
+                }
+            )
             .registerTourTarget(tourRegistry, TourTargetKey.BOTTOM_DOCK)
             .clip(navShape)
             .background(primaryPanelColor(skin).copy(alpha = if (skin.glassStyle) 0.82f else 0.98f))
             .frostedGlass(container = primaryPanelColor(skin), borderColor = if (skin.glassStyle) skin.foreground.copy(alpha = 0.22f) else accent.copy(alpha = 0.22f), tintAlpha = 0.0f)
             .border(if (isEdge) 0.dp else 1.dp, if (skin.glassStyle) skin.foreground.copy(alpha = 0.22f) else accent.copy(alpha = 0.22f), navShape)
-            .padding(5.dp),
+            .padding(if (narrowBarPhone) 3.dp else 5.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -6130,18 +6179,84 @@ fun BitChordBottomNavPill(state: AppStateModel, vm: MainViewModel) {
                 contentAlignment = Alignment.Center
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(icon, contentDescription = tab.label, tint = if (selected) accent else skin.mutedForeground, modifier = Modifier.size(21.dp))
+                    Icon(
+                        icon,
+                        contentDescription = tab.label,
+                        tint = if (selected) accent else skin.mutedForeground,
+                        modifier = Modifier.size(if (narrowBarPhone) 19.dp else 21.dp)
+                    )
                     if (state.showTabLabels) {
-                        Spacer(modifier = Modifier.height(2.dp))
+                        Spacer(modifier = Modifier.height(if (narrowBarPhone) 1.dp else 2.dp))
                         Text(
                             text = tab.label,
                             color = if (selected) skin.foreground else skin.mutedForeground,
-                            fontSize = 11.sp,
+                            fontSize = if (narrowBarPhone) 10.sp else 11.sp,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                             maxLines = 1,
+                            softWrap = false,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun BitChordNavigationRail(
+    state: AppStateModel,
+    vm: MainViewModel,
+    modifier: Modifier = Modifier
+) {
+    val skin = state.activeSkin
+    val accent = skin.highlight
+    val navShape = primaryCardShape(skin)
+    val selectedTab = TabNavigation.getParentTab(state.currentScreen)
+
+    Column(
+        modifier = modifier
+            .width(74.dp)
+            .clip(navShape)
+            .background(primaryPanelColor(skin).copy(alpha = if (skin.glassStyle) 0.82f else 0.96f))
+            .frostedGlass(
+                container = primaryPanelColor(skin),
+                borderColor = if (skin.glassStyle) skin.foreground.copy(alpha = 0.22f) else accent.copy(alpha = 0.22f),
+                tintAlpha = 0.0f
+            )
+            .border(1.dp, accent.copy(alpha = 0.22f), navShape)
+            .padding(vertical = 12.dp, horizontal = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        MainTab.entries.forEach { tab ->
+            val selected = selectedTab == tab
+            val icon = if (selected) tab.icon else tab.outlinedIcon
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(navShape)
+                    .background(if (selected) accent.copy(alpha = 0.22f) else Color.Transparent)
+                    .clickable { vm.setScreen(tab.screenNav) }
+                    .padding(vertical = 10.dp, horizontal = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = tab.label,
+                    tint = if (selected) accent else skin.mutedForeground,
+                    modifier = Modifier.size(22.dp)
+                )
+                if (state.showTabLabels) {
+                    Text(
+                        text = tab.label,
+                        color = if (selected) skin.foreground else skin.mutedForeground,
+                        fontSize = 10.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }

@@ -387,6 +387,55 @@ fun KiloSingModeScreen(vm: MainViewModel) {
                 }
             }
 
+            val selectedModelState = modelStates[selectedEngine]
+                ?: if (selectedEngine == KaraokeModelEngine.DSP_ONLY) KaraokeModelState.Ready(0f) else KaraokeModelState.NotDownloaded
+            if (selectedEngine != KaraokeModelEngine.DSP_ONLY &&
+                (selectedModelState is KaraokeModelState.NotDownloaded || selectedModelState is KaraokeModelState.Error)
+            ) {
+                val isErr = selectedModelState is KaraokeModelState.Error
+                val msg = if (isErr) {
+                    "Model install failed: ${(selectedModelState as KaraokeModelState.Error).message}"
+                } else {
+                    "Install ${selectedEngine.title.substringBefore(" (")} (~${selectedEngine.approxMb} MB) model for AI vocal removal"
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(
+                            if (isErr) Color(0xFFFF4757).copy(alpha = 0.16f)
+                            else accent.copy(alpha = 0.16f)
+                        )
+                        .border(
+                            1.dp,
+                            if (isErr) Color(0xFFFF4757).copy(alpha = 0.45f) else accent.copy(alpha = 0.4f),
+                            RoundedCornerShape(12.dp)
+                        )
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = msg,
+                        color = if (isErr) Color(0xFFFFB8C0) else Color.White.copy(alpha = 0.92f),
+                        fontSize = 11.sp,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = if (isErr) "Retry" else "Install",
+                        color = accent,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clickable { vm.downloadKaraokeModel(selectedEngine) }
+                            .padding(start = 10.dp)
+                    )
+                }
+            }
+
             val activeSingTransBanner = mlTranslationError ?: mlTranslationStatus
             if (mlTranslationEnabled && !activeSingTransBanner.isNullOrBlank()) {
                 Row(

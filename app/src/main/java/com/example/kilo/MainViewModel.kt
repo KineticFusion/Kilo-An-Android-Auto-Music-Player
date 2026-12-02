@@ -6010,6 +6010,14 @@ startSingStemSeparationIfAvailable()
     fun downloadKaraokeModel(engine: KaraokeModelEngine = singManager.selectedEngine.value) {
         if (engine == KaraokeModelEngine.DSP_ONLY) return
         if (karaokeModelDownloadJob?.isActive == true) return
+        val shortName = engine.title.substringBefore(" (")
+        runCatching {
+            Toast.makeText(
+                getApplication(),
+                "Installing $shortName (~${engine.approxMb} MB) model\u2026",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
         singManager.updateModelState(engine, KaraokeModelState.Downloading(0, 0f, engine.approxMb.toFloat()))
         karaokeModelDownloadJob = viewModelScope.launch(Dispatchers.IO) {
             try {
@@ -6022,9 +6030,19 @@ startSingStemSeparationIfAvailable()
                         activeKaraokeModelCall = call
                     }
                 )
-                if (res.isSuccess && singManager.on.value && singManager.selectedEngine.value == engine) {
-                    withContext(Dispatchers.Main) {
-                        startSingStemSeparationIfAvailable()
+                withContext(Dispatchers.Main) {
+                    if (res.isSuccess) {
+                        runCatching {
+                            Toast.makeText(getApplication(), "$shortName model ready", Toast.LENGTH_SHORT).show()
+                        }
+                        if (singManager.on.value && singManager.selectedEngine.value == engine) {
+                            startSingStemSeparationIfAvailable()
+                        }
+                    } else {
+                        val err = res.exceptionOrNull()?.localizedMessage ?: "Check connection and retry"
+                        runCatching {
+                            Toast.makeText(getApplication(), "Model install needed: $err", Toast.LENGTH_LONG).show()
+                        }
                     }
                 }
             } catch (e: CancellationException) {

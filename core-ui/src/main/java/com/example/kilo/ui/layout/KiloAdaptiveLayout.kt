@@ -12,8 +12,8 @@ object AdaptiveLayoutManager {
     }
 
     fun gridColumns(widthDp: Int, compactColumns: Int = 2): Int = when (windowClass(widthDp)) {
-        KiloWindowClass.Compact -> compactColumns.coerceAtLeast(1)
-        KiloWindowClass.Medium -> (compactColumns + 1).coerceAtLeast(2)
-        KiloWindowClass.Expanded -> (compactColumns + 2).coerceAtLeast(3)
+        KiloWindowClass.Compact -> if (widthDp < 340) 1 else compactColumns.coerceIn(1, 2)
+        KiloWindowClass.Medium -> compactColumns.coerceIn(2, 3).coerceAtLeast(3)
+        KiloWindowClass.Expanded -> (compactColumns + 2).coerceIn(3, 5)
     }
 }
