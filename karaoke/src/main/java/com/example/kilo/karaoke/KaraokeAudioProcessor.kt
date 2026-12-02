@@ -683,7 +683,7 @@ class KaraokeAudioProcessor : BaseAudioProcessor() {
             }
             val sr = sampleRate.coerceAtLeast(8_000)
             val chunkFrames = if (!handoffReady) {
-                sr // 1 second for instant initial/post-seek activation
+                (sr / 2).coerceAtLeast(4_000) // 0.5 second for ultra-fast initial/post-seek activation
             } else {
                 if (sr == 44_100) 131_072 else (sr * 3)
             }

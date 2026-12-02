@@ -73,10 +73,10 @@ android {
         }
     }
 
-    // 16KB page alignment: ensure .so files are stored uncompressed and zip-aligned
+    // Compress native .so libraries inside the standalone APK to keep download size ~35 MB
     packaging {
         jniLibs {
-            useLegacyPackaging = false
+            useLegacyPackaging = true
         }
         resources {
             excludes += setOf(

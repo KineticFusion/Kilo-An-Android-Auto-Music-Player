@@ -671,6 +671,7 @@ if (!isRecItem) {
             startSingStemSeparationIfAvailable(activeSong)
         }
         clearLyricsTranslationState()
+        clearRomanizationState()
 // An automatic transition means the user was listening through the previous track.
 // Keep playback intent across track boundaries, including when a stream briefly buffers.
 if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && !stopAfterCurrentTrack) MainThreadPlayerGateway.play()
@@ -991,6 +992,8 @@ if (_state.value.downloadDirectoryUri != null) scanDownloadedFolder(showMessage 
 viewModelScope.launch {
 delay(1_200L)
 checkForUpdatesIfDue()
+delay(1_500L)
+singManager.prewarmAiSessionIfReady()
 }
 
 viewModelScope.launch {
@@ -7854,6 +7857,7 @@ _state.value = _state.value.copy(notRecommendedIds = ids)
                 refreshDownloadedLanguageModels()
                 if (_lyricsTranslationLanguage.value == langCode || lastTranslatedSourceLang == langCode) {
                     clearLyricsTranslationState()
+        clearRomanizationState()
                 }
                 runCatching {
                     Toast.makeText(
@@ -7871,9 +7875,20 @@ _state.value = _state.value.copy(notRecommendedIds = ids)
         preferences.edit().putString("lyrics_translation_lang", langCode).apply()
         _lyricsTranslationLanguage.value = langCode
         clearLyricsTranslationState()
+        clearRomanizationState()
         if (!_isLyricsTranslationEnabled.value) {
             preferences.edit().putBoolean("lyrics_translation_enabled", true).apply()
             _isLyricsTranslationEnabled.value = true
+        }
+        val mlCode = OfflineLyricsTranslator.normalizeForMlKit(langCode)
+        if (OfflineLyricsTranslator.supportsOfflinePack(langCode) && mlCode !in _downloadedLanguageModels.value) {
+            runCatching {
+                Toast.makeText(
+                    getApplication(),
+                    "${OfflineLyricsTranslator.displayName(langCode)} requires an external offline pack (~30 MB) on first translation",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
         }
     }
 
@@ -7911,17 +7926,21 @@ _state.value = _state.value.copy(notRecommendedIds = ids)
         _isLyricsTranslationEnabled.value = next
         if (!next) {
             clearLyricsTranslationState()
+        clearRomanizationState()
         }
+    }
+
+    fun clearRomanizationState() {
+        romanizeJob?.cancel()
+        romanizeJob = null
+        _romanizedLyrics.value = emptyMap()
     }
 
     fun clearLyricsTranslationState() {
         lyricsTranslationJob?.cancel()
         lyricsTranslationJob = null
-        romanizeJob?.cancel()
-        romanizeJob = null
         lastTranslatedSourceLang = null
         _translatedLyrics.value = emptyMap()
-        _romanizedLyrics.value = emptyMap()
         _isTranslatingLyrics.value = false
         _translationStatus.value = null
         _translationError.value = null
@@ -7930,6 +7949,7 @@ _state.value = _state.value.copy(notRecommendedIds = ids)
     fun translateTrackLyrics(trackId: String, lines: List<LyricsLine>) {
         if (!_isLyricsTranslationEnabled.value || trackId.isBlank() || lines.isEmpty()) {
             clearLyricsTranslationState()
+        clearRomanizationState()
             return
         }
         val targetLang = _lyricsTranslationLanguage.value

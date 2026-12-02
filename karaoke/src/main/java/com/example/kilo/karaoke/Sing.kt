@@ -521,11 +521,20 @@ class Sing(
     }
 
     private fun createOrtOptions(): OrtSession.SessionOptions = OrtSession.SessionOptions().apply {
-        setIntraOpNumThreads(minOf(4, Runtime.getRuntime().availableProcessors()).coerceAtLeast(1))
+        setIntraOpNumThreads(minOf(6, Runtime.getRuntime().availableProcessors()).coerceAtLeast(2))
         setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
         addConfigEntry("session.intra_op.allow_spinning", "0")
-        setCPUArenaAllocator(false)
-        setMemoryPatternOptimization(false)
+        setCPUArenaAllocator(true)
+        setMemoryPatternOptimization(true)
+    }
+
+    /** Pre-warms the ONNX vocals session on a background thread so Sing Mode activates immediately. */
+    fun prewarmAiSessionIfReady() {
+        if (_selectedEngine.value == KaraokeModelEngine.DSP_ONLY) return
+        if (!spleeterModelManager.isReady() || vocalsSession != null) return
+        scope.launch {
+            runCatching { ensureSpleeterSessions(StemQuality.LIGHT) }
+        }
     }
 
     private fun ensureSpleeterSessions(quality: StemQuality): Pair<OrtSession?, OrtSession?> {
