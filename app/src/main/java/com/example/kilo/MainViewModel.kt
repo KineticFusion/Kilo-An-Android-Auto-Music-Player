@@ -11,6 +11,10 @@ import com.example.kilo.streaming.StreamResolverProvider
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Timeline
 import com.example.kilo.lyrics.LyricsManager
+import com.example.kilo.lyrics.OfflineLyricsTranslator
+import com.example.kilo.lyrics.ScriptRomanizer
+import com.example.kilo.lyrics.TranslationOutcome
+import com.example.kilo.lyrics.models.LyricsLine
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
@@ -226,14 +230,71 @@ import java.util.Locale
 * Manages all UI state, user preferences, and business logic.
 */
 @OptIn(UnstableApi::class)
+data class PlaybackPositionState(
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val progress: Float = 0f
+)
+
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 private val _state = MutableStateFlow(AppStateModel())
 val state: StateFlow<AppStateModel> = _state.asStateFlow()
+
+private val _playbackPosition = MutableStateFlow(PlaybackPositionState())
+val playbackPosition: StateFlow<PlaybackPositionState> = _playbackPosition.asStateFlow()
 
 private val _spotifySyncStatus = MutableStateFlow<String?>(null)
 val spotifySyncStatus: StateFlow<String?> = _spotifySyncStatus.asStateFlow()
 
 private val preferences = application.getSharedPreferences("vybe_app_settings", Application.MODE_PRIVATE)
+
+    // ───────────────────────── OFFLINE ML KIT LYRICS TRANSLATION STATE ─────────────────────────
+    // Declared before init {} so background coroutines launched during init never race with initialization.
+    private val lyricsTranslatorDelegate = lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        OfflineLyricsTranslator(application)
+    }
+    private val lyricsTranslator: OfflineLyricsTranslator
+        get() = lyricsTranslatorDelegate.value
+
+    private val _isLyricsTranslationEnabled = MutableStateFlow(
+        preferences.getBoolean("lyrics_translation_enabled", false)
+    )
+    val isLyricsTranslationEnabled: StateFlow<Boolean> = _isLyricsTranslationEnabled.asStateFlow()
+
+    private val _isRomanizationEnabled = MutableStateFlow(
+        preferences.getBoolean("lyrics_romanize_enabled", true)
+    )
+    val isRomanizationEnabled: StateFlow<Boolean> = _isRomanizationEnabled.asStateFlow()
+
+    private val _romanizedLyrics = MutableStateFlow<Map<Int, String>>(emptyMap())
+    val romanizedLyrics: StateFlow<Map<Int, String>> = _romanizedLyrics.asStateFlow()
+
+    private val _lyricsTranslationLanguage = MutableStateFlow(
+        preferences.getString("lyrics_translation_lang", "en") ?: "en"
+    )
+    val lyricsTranslationLanguage: StateFlow<String> = _lyricsTranslationLanguage.asStateFlow()
+
+    private val _translatedLyrics = MutableStateFlow<Map<Int, String>>(emptyMap())
+    val translatedLyrics: StateFlow<Map<Int, String>> = _translatedLyrics.asStateFlow()
+
+    private val _isTranslatingLyrics = MutableStateFlow(false)
+    val isTranslatingLyrics: StateFlow<Boolean> = _isTranslatingLyrics.asStateFlow()
+
+    private val _translationStatus = MutableStateFlow<String?>(null)
+    val translationStatus: StateFlow<String?> = _translationStatus.asStateFlow()
+
+    private val _translationError = MutableStateFlow<String?>(null)
+    val translationError: StateFlow<String?> = _translationError.asStateFlow()
+
+    private val _downloadedLanguageModels = MutableStateFlow<Set<String>>(emptySet())
+    val downloadedLanguageModels: StateFlow<Set<String>> = _downloadedLanguageModels.asStateFlow()
+
+    private val _downloadingLanguageModels = MutableStateFlow<Set<String>>(emptySet())
+    val downloadingLanguageModels: StateFlow<Set<String>> = _downloadingLanguageModels.asStateFlow()
+
+    private var lyricsTranslationJob: Job? = null
+    private var romanizeJob: Job? = null
+    private var lastTranslatedSourceLang: String? = null
 
 init {
 SpotifyExperimentalDataCleanup.clearOnce(application, preferences)
@@ -454,8 +515,10 @@ if (playbackState == Player.STATE_ENDED) {
 if (_state.value.sleepTimerTrackId != null) PlaybackSleepTimer.cancel()
 val ended = _state.value.activeSong
 clearSavedLongTrackPosition(ended.videoId.ifBlank { ended.id })
-PlayedSongHistory.recordSignal(ended, "complete")
-PlayedSongHistory.record(ended)
+if (!ended.id.startsWith("karaoke_rec_") && !ended.album.equals("Karaoke Recording", ignoreCase = true)) {
+    PlayedSongHistory.recordSignal(ended, "complete")
+    PlayedSongHistory.record(ended)
+}
 refreshCompanionFeatures()
 refreshWeeklyRecap()
 }
@@ -593,16 +656,21 @@ downloadedSongs = updatedDownloads,
 currentIndex = idx
 )
 }
-SessionStore.record(mediaItem)
-if (singManager.on.value) {
-    val activeSong = _state.value.activeSong
-    val activeVid = activeSong.videoId.ifBlank { activeSong.id }
-    val posMs = player.currentPosition.coerceAtLeast(0L)
-    val durMs = (player.duration.takeIf { it > 0L } ?: activeSong.durationMs).coerceAtLeast(30_000L)
-    singManager.getKaraokeAudioProcessor().totalTrackDurationMs = durMs
-    singManager.getKaraokeAudioProcessor().setTrackContext(activeVid, posMs, player.currentTimeline)
-    startSingStemSeparationIfAvailable()
+val isRecItem = mediaItem.mediaId.startsWith("karaoke_rec_") ||
+    mediaItem.mediaMetadata.albumTitle?.toString().equals("Karaoke Recording", ignoreCase = true)
+if (!isRecItem) {
+    SessionStore.record(mediaItem)
 }
+        if (singManager.on.value || singSeparationJob?.isActive == true) {
+            val activeSong = _state.value.activeSong
+            val activeVid = activeSong.videoId.ifBlank { activeSong.id }
+            val posMs = player.currentPosition.coerceAtLeast(0L)
+            val durMs = (player.duration.takeIf { it > 0L } ?: activeSong.durationMs).coerceAtLeast(30_000L)
+            singManager.getKaraokeAudioProcessor().totalTrackDurationMs = durMs
+            singManager.getKaraokeAudioProcessor().setTrackContext(activeVid, posMs, player.currentTimeline)
+            startSingStemSeparationIfAvailable(activeSong)
+        }
+        clearLyricsTranslationState()
 // An automatic transition means the user was listening through the previous track.
 // Keep playback intent across track boundaries, including when a stream briefly buffers.
 if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && !stopAfterCurrentTrack) MainThreadPlayerGateway.play()
@@ -718,13 +786,15 @@ preferences.registerOnSharedPreferenceChangeListener(driveRecapPreferenceListene
 preferences.registerOnSharedPreferenceChangeListener(crossfadePreferenceListener)
         FastStream.warmUp()
         viewModelScope.launch(Dispatchers.IO) {
-            YtRepo.prewarmPlaybackConnections()
-            val warmupId = SessionStore.load()?.let { restored ->
-                restored.items.getOrNull(restored.index)?.mediaId
-            }?.takeIf { it.isNotBlank() && !it.startsWith("radio:") }
-                ?: HomeCache.get().firstOrNull()?.songs?.firstOrNull { it.videoId.isNotBlank() }?.videoId
-            if (!warmupId.isNullOrBlank()) {
-                YtRepo.prefetchStreamUrl(warmupId)
+            runCatching {
+                YtRepo.prewarmPlaybackConnections()
+                val warmupId = SessionStore.load()?.let { restored ->
+                    restored.items.getOrNull(restored.index)?.mediaId
+                }?.takeIf { it.isNotBlank() && !it.startsWith("radio:") }
+                    ?: HomeCache.get().firstOrNull()?.songs?.firstOrNull { it.videoId.isNotBlank() }?.videoId
+                if (!warmupId.isNullOrBlank()) {
+                    YtRepo.prefetchStreamUrl(warmupId)
+                }
             }
         }
 player.addListener(playbackListener)
@@ -782,6 +852,11 @@ notForCurrentMoodIds = MoodTrackFeedbackStore.hiddenIds(
 preferences, preferences.getString("discovery_mood", "Discover") ?: "Discover"
 ),
 activeSkin = savedSkin,
+themeGlowIntensity = preferences.getFloat("theme_glow_intensity", 0.70f).coerceIn(0f, 1f),
+themeFrostMode = preferences.getInt("theme_frost_mode", 1).coerceIn(0, 2),
+themeOledBlack = preferences.getBoolean("theme_oled_black", false),
+themeCornerPreset = preferences.getInt("theme_corner_preset", -1).coerceIn(-1, 2),
+themeCompactDensity = preferences.getBoolean("theme_compact_density", false),
 displayName = preferences.getString("display_name", "") ?: "",
 autoMixEnabled = preferences.getBoolean("auto_mix_enabled", false),
 crossfadeDurationMs = preferences.getLong("harmony_crossfade_duration_ms", CrossfadeSettings.DEFAULT_DURATION_MS),
@@ -910,6 +985,7 @@ loadSpotifyNewReleases()
 loadSpotifyFeaturedPlaylists()
 loadSpotifyCategories()
 loadSpotifyLibrary()
+refreshDownloadedLanguageModels()
 if (_state.value.downloadDirectoryUri != null) scanDownloadedFolder(showMessage = false)
 
 viewModelScope.launch {
@@ -921,13 +997,19 @@ viewModelScope.launch {
 while (true) {
 if (player.isPlaying) {
 val realDur = if (player.duration > 0) player.duration else _state.value.currentDurationMs
-val pos = player.currentPosition
-_state.value = _state.value.copy(
-isPlaying = true,
-currentPosMs = pos,
-currentDurationMs = realDur,
-progress = (pos.toFloat() / realDur.toFloat()).coerceIn(0f, 1f)
+val safeDur = realDur.coerceAtLeast(1L)
+val pos = player.currentPosition.coerceAtLeast(0L)
+_playbackPosition.value = PlaybackPositionState(
+    positionMs = pos,
+    durationMs = realDur,
+    progress = (pos.toFloat() / safeDur.toFloat()).coerceIn(0f, 1f)
 )
+if (!_state.value.isPlaying || _state.value.currentDurationMs != realDur) {
+    _state.value = _state.value.copy(
+        isPlaying = true,
+        currentDurationMs = realDur
+    )
+}
 val songId = _state.value.activeSong.id
 val trackKey = _state.value.activeSong.videoId.ifBlank { songId }
 if (_state.value.activeCodecBadge.isBlank()) {
@@ -944,9 +1026,11 @@ saveLongTrackPosition(trackKey, pos)
 }
 if (pos >= 30_000L && signaledListenIds.add(songId)) {
 val song = _state.value.activeSong
+if (!song.id.startsWith("karaoke_rec_") && !song.album.equals("Karaoke Recording", ignoreCase = true)) {
 PlayedSongHistory.record(song)
 PlayedSongHistory.recordSignal(song, "listen", pos.toFloat())
 refreshCompanionFeatures()
+}
 }
 val playlist = _state.value.playlist
 val nextSong = playlist.getOrNull((_state.value.currentIndex + 1).mod(playlist.size.coerceAtLeast(1)))
@@ -1341,6 +1425,7 @@ screenNav = ScreenNav.SPOTIFY_PLAYLIST_DETAIL
 
 private fun loadHome() {
 viewModelScope.launch {
+try {
 val generation = ++homeLoadGeneration
 _state.value = _state.value.copy(isSearching = _state.value.homeShelves.isEmpty())
 val launchNumber = preferences.getInt("home_launch_number", 0) + 1
@@ -1749,6 +1834,12 @@ events = recentEvents
 all.take(4).forEach { song ->
 LosslessSource.register(song)
 song.videoId.takeIf(String::isNotBlank)?.let(::prefetchStream)
+}
+} catch (c: CancellationException) {
+throw c
+} catch (t: Throwable) {
+Log.e("VybeVM", "loadHome failed", t)
+_state.value = _state.value.copy(isSearching = false, isRefreshingHome = false)
 }
 }
 }
@@ -3996,8 +4087,9 @@ val allVideos = (info.videoStreams + info.videoOnlyStreams)
 val muxed = info.videoStreams
     .filter { it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && it.isUrl && !it.content.isNullOrBlank() }
     .maxByOrNull { it.height }
-if (muxed != null) {
-    return@runCatching VideoStreamInfo(muxed.content!!, null, chromeUa, null)
+val muxedUrl = muxed?.content?.takeIf { it.isNotBlank() }
+if (muxedUrl != null) {
+    return@runCatching VideoStreamInfo(muxedUrl, null, chromeUa, null)
 }
 
 val bestVideo = allVideos
@@ -4007,15 +4099,18 @@ val bestVideo = allVideos
 val bestAudio = info.audioStreams
     .filter { it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && it.isUrl && !it.content.isNullOrBlank() }
     .maxByOrNull { it.averageBitrate }
-if (bestVideo != null && bestAudio != null) {
-    return@runCatching VideoStreamInfo(bestVideo.content!!, bestAudio.content!!, chromeUa, null)
+val bestVideoUrl = bestVideo?.content?.takeIf { it.isNotBlank() }
+val bestAudioUrl = bestAudio?.content?.takeIf { it.isNotBlank() }
+if (bestVideoUrl != null && bestAudioUrl != null) {
+    return@runCatching VideoStreamInfo(bestVideoUrl, bestAudioUrl, chromeUa, null)
 }
 
 val dashVideo = allVideos.firstOrNull {
     it.deliveryMethod == DeliveryMethod.DASH && it.manifestUrl?.startsWith("http") == true
 }
-if (dashVideo != null) {
-    return@runCatching VideoStreamInfo("", null, chromeUa, dashVideo.manifestUrl!!)
+val dashManifestUrl = dashVideo?.manifestUrl?.takeIf { it.isNotBlank() }
+if (dashManifestUrl != null) {
+    return@runCatching VideoStreamInfo("", null, chromeUa, dashManifestUrl)
 }
 
 if (hls != null) {
@@ -4448,9 +4543,12 @@ val documentId = cursor.getString(idCol) ?: continue
 val name = cursor.getString(nameCol).orEmpty()
 val mime = cursor.getString(mimeCol).orEmpty()
 if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
+if (!name.equals(com.example.kilo.karaoke.KaraokeRecorder.RECORDING_FOLDER, ignoreCase = true)) {
 scanDirectory(documentId)
+}
 continue
 }
+if (name.contains(" Karaoke No ", ignoreCase = true)) continue
 val extension = name.substringAfterLast('.', "").lowercase()
 if (!mime.startsWith("audio/") && extension !in setOf("mp3", "m4a", "aac", "flac", "wav", "ogg", "opus", "wma", "aiff")) continue
 val fileUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, documentId)
@@ -4771,6 +4869,7 @@ fun onSpotifyAuthenticated(accessToken: String? = null) {
 fun loadSpotifyLibrary() {
 if (!_state.value.spotifyLoggedIn) return
 viewModelScope.launch {
+try {
 val config = ConfiguredSource(
 id = HybridSourceRegistry.SOURCE_ID_SPOTIFY,
 name = "Spotify",
@@ -4786,6 +4885,11 @@ _state.value = _state.value.copy(
 spotifyLibrary = library
 )
 Log.d("KiloSpotify", "Library loaded via API: ${library.likedSongs.size} liked, ${library.playlists.size} playlists, ${library.albums.size} albums, ${library.artists.size} artists")
+} catch (c: CancellationException) {
+throw c
+} catch (t: Throwable) {
+Log.w("KiloSpotify", "loadSpotifyLibrary failed", t)
+}
 }
 }
 
@@ -4907,6 +5011,34 @@ fun setAppTheme(themeId: String) {
 preferences.edit().putString("app_theme_id", themeId).apply()
 val matchingSkin = SkinTheme.values().firstOrNull { it.name.equals(themeId, ignoreCase = true) } ?: SkinTheme .SUNSET_GLASS
 setSkin(matchingSkin)
+}
+
+fun setThemeGlowIntensity(intensity: Float) {
+val clamped = intensity.coerceIn(0f, 1f)
+preferences.edit().putFloat("theme_glow_intensity", clamped).apply()
+_state.value = _state.value.copy(themeGlowIntensity = clamped)
+}
+
+fun setThemeFrostMode(mode: Int) {
+val clamped = mode.coerceIn(0, 2)
+preferences.edit().putInt("theme_frost_mode", clamped).apply()
+_state.value = _state.value.copy(themeFrostMode = clamped)
+}
+
+fun setThemeOledBlack(enabled: Boolean) {
+preferences.edit().putBoolean("theme_oled_black", enabled).apply()
+_state.value = _state.value.copy(themeOledBlack = enabled)
+}
+
+fun setThemeCornerPreset(preset: Int) {
+val clamped = preset.coerceIn(-1, 2)
+preferences.edit().putInt("theme_corner_preset", clamped).apply()
+_state.value = _state.value.copy(themeCornerPreset = clamped)
+}
+
+fun setThemeCompactDensity(compact: Boolean) {
+preferences.edit().putBoolean("theme_compact_density", compact).apply()
+_state.value = _state.value.copy(themeCompactDensity = compact)
 }
 
     private fun updateAudioEffectSession(open: Boolean) {
@@ -6607,6 +6739,10 @@ resolveSpotifyNeedsLook(item.id, best)
     val isKaraokeEnabled: StateFlow<Boolean> = _isKaraokeEnabled.asStateFlow()
 
     @Volatile private var activeSingSeparationVideoId: String? = null
+    @Volatile private var activeSingSeparationSongTitle: String? = null
+    @Volatile private var pendingSingSeparationSong: SongItemClean? = null
+    private val _singWaitingForOtherSong = MutableStateFlow<String?>(null)
+    val singWaitingForOtherSong: StateFlow<String?> = _singWaitingForOtherSong.asStateFlow()
 
     fun setKaraokeEnabled(enabled: Boolean) {
         _isKaraokeEnabled.value = enabled
@@ -6686,43 +6822,79 @@ currentPosMs = target
         singSeparationJob?.cancel()
         singSeparationJob = null
         activeSingSeparationVideoId = null
+        activeSingSeparationSongTitle = null
+        pendingSingSeparationSong = null
+        _singWaitingForOtherSong.value = null
+        com.example.kilo.karaoke.BackgroundVocalStripper.resetTrack(vid)
         singManager.stemStore.delete(vid)
         setSingMode(true)
     }
 
-    fun startSingStemSeparationIfAvailable() {
+    fun startSingStemSeparationIfAvailable(targetSong: SongItemClean = _state.value.activeSong) {
         if (!_preferAiKaraokeStems.value) return
-        val song = _state.value.activeSong
-        val vid = song.videoId.ifBlank { song.id }
+        val vid = targetSong.videoId.ifBlank { targetSong.id }
         if (vid.isBlank()) return
 
         val currentSampleIdx = (player.currentPosition.coerceAtLeast(0L) * 44100L) / 1000L
         com.example.kilo.karaoke.BackgroundVocalStripper.updatePrioritySampleIndex(currentSampleIdx)
 
-        if (singSeparationJob?.isActive == true && activeSingSeparationVideoId == vid) {
-            return
-        }
-        singSeparationJob?.cancel()
-        activeSingSeparationVideoId = vid
-        singSeparationJob = viewModelScope.launch(Dispatchers.IO) {
-            val app = getApplication<Application>()
-            val stemsDir = java.io.File(app.cacheDir, "karaoke_stems").apply { mkdirs() }
-            val safeId = vid.replace(Regex("[^A-Za-z0-9_-]"), "_")
-            val cachedSrc = java.io.File(stemsDir, "${safeId}_src.audio").takeIf { it.exists() && it.length() > 16_384L }
-            val onDone: () -> Unit = {
-                viewModelScope.launch(Dispatchers.Main) {
-                    if (activeSingSeparationVideoId == vid && (_isKaraokeEnabled.value || singManager.on.value)) {
-                        MainThreadPlayerGateway.seekTo(0L)
-                        singManager.getKaraokeAudioProcessor().seekAiStemMs(0L)
-                        _state.value = _state.value.copy(progress = 0f, currentPosMs = 0L)
-                    }
+        if (singSeparationJob?.isActive == true) {
+            if (activeSingSeparationVideoId == vid) {
+                _singWaitingForOtherSong.value = null
+                return
+            }
+            if (!singManager.stemStore.hasDualComplete(vid)) {
+                pendingSingSeparationSong = targetSong
+                val otherTitle = activeSingSeparationSongTitle?.takeIf { it.isNotBlank() } ?: "other song"
+                _singWaitingForOtherSong.value = otherTitle
+                if (singManager.on.value) {
+                    Toast.makeText(
+                        getApplication(),
+                        "Waiting for \"$otherTitle\"'s vocals to be stripped…",
+                        Toast.LENGTH_SHORT
+                    ).show()
                 }
             }
-            singManager.startStemSeparationIfAvailable(vid, cachedSrc, stemsDir, onDone)
-            if (!singManager.stemStore.hasDualComplete(vid) && cachedSrc == null && activeSingSeparationVideoId == vid) {
-                val resolved = resolveAudioFileForSing(app, song, stemsDir, safeId)
-                if (resolved != null && activeSingSeparationVideoId == vid) {
-                    singManager.startStemSeparationIfAvailable(vid, resolved, stemsDir, onDone)
+            return
+        }
+
+        _singWaitingForOtherSong.value = null
+        activeSingSeparationVideoId = vid
+        activeSingSeparationSongTitle = targetSong.title
+        singSeparationJob = viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val app = getApplication<Application>()
+                val stemsDir = java.io.File(app.cacheDir, "karaoke_stems").apply { mkdirs() }
+                val safeId = vid.replace(Regex("[^A-Za-z0-9_-]"), "_")
+                val cachedSrc = java.io.File(stemsDir, "${safeId}_src.audio").takeIf { it.exists() && it.length() > 16_384L }
+                val onDone: () -> Unit = {
+                    viewModelScope.launch(Dispatchers.Main) {
+                        val currentActiveVid = _state.value.activeSong.let { it.videoId.ifBlank { it.id } }
+                        if (currentActiveVid == vid && (_isKaraokeEnabled.value || singManager.on.value)) {
+                            MainThreadPlayerGateway.seekTo(0L)
+                            singManager.getKaraokeAudioProcessor().seekAiStemMs(0L)
+                            _playbackPosition.value = PlaybackPositionState(0L, _state.value.currentDurationMs, 0f)
+                        }
+                    }
+                }
+                singManager.startStemSeparationIfAvailable(vid, cachedSrc, stemsDir, onDone)
+                if (!singManager.stemStore.hasDualComplete(vid) && cachedSrc == null && activeSingSeparationVideoId == vid) {
+                    val resolved = resolveAudioFileForSing(app, targetSong, stemsDir, safeId)
+                    if (resolved != null && activeSingSeparationVideoId == vid) {
+                        singManager.startStemSeparationIfAvailable(vid, resolved, stemsDir, onDone)
+                    }
+                }
+                com.example.kilo.karaoke.BackgroundVocalStripper.awaitActiveSeparations()
+            } finally {
+                val nextSong = pendingSingSeparationSong
+                pendingSingSeparationSong = null
+                activeSingSeparationVideoId = null
+                activeSingSeparationSongTitle = null
+                withContext(Dispatchers.Main.immediate) {
+                    _singWaitingForOtherSong.value = null
+                    if (nextSong != null) {
+                        startSingStemSeparationIfAvailable(nextSong)
+                    }
                 }
             }
         }
@@ -6744,8 +6916,9 @@ val f = java.io.File(localUriStr)
 if (f.exists() && f.length() > 16_384L) return@runCatching f
 } else {
 val parsed = Uri.parse(localUriStr)
-if (parsed.scheme == "file" && parsed.path != null) {
-val f = java.io.File(parsed.path!!)
+val filePath = parsed.path
+if (parsed.scheme == "file" && !filePath.isNullOrBlank()) {
+val f = java.io.File(filePath)
 if (f.exists() && f.length() > 16_384L) return@runCatching f
 } else {
 app.contentResolver.openInputStream(parsed)?.use { input ->
@@ -7600,10 +7773,198 @@ preferences.edit().putStringSet("not_recommended_ids", ids.toSet()).apply()
 _state.value = _state.value.copy(notRecommendedIds = ids)
 }
 
+    // ───────────────────────── OFFLINE ML KIT LYRICS TRANSLATION ACTIONS ─────────────────────────
+
+    fun refreshDownloadedLanguageModels() {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val codes = lyricsTranslator.getDownloadedLanguageCodes()
+                _downloadedLanguageModels.value = codes
+            }
+        }
+    }
+
+    fun downloadOfflineLanguage(langCode: String) {
+        if (langCode in _downloadingLanguageModels.value) return
+        viewModelScope.launch {
+            _downloadingLanguageModels.value = _downloadingLanguageModels.value + langCode
+            val result = try {
+                withContext(Dispatchers.IO) {
+                    lyricsTranslator.downloadLanguageModel(langCode)
+                }
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                _downloadingLanguageModels.value = _downloadingLanguageModels.value - langCode
+                throw ce
+            } catch (t: Throwable) {
+                Result.failure(t)
+            }
+            _downloadingLanguageModels.value = _downloadingLanguageModels.value - langCode
+            if (result.isSuccess) {
+                refreshDownloadedLanguageModels()
+                runCatching {
+                    Toast.makeText(
+                        getApplication(),
+                        "${OfflineLyricsTranslator.displayName(langCode)} offline pack ready",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            } else {
+                val msg = result.exceptionOrNull()?.localizedMessage ?: "Download failed"
+                runCatching {
+                    Toast.makeText(
+                        getApplication(),
+                        "Could not download ${OfflineLyricsTranslator.displayName(langCode)}: $msg",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+        }
+    }
+
+    fun deleteOfflineLanguage(langCode: String) {
+        viewModelScope.launch {
+            val result = try {
+                withContext(Dispatchers.IO) {
+                    lyricsTranslator.deleteLanguageModel(langCode)
+                }
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                Result.failure(t)
+            }
+            if (result.isSuccess) {
+                refreshDownloadedLanguageModels()
+                if (_lyricsTranslationLanguage.value == langCode || lastTranslatedSourceLang == langCode) {
+                    clearLyricsTranslationState()
+                }
+                runCatching {
+                    Toast.makeText(
+                        getApplication(),
+                        "Removed ${OfflineLyricsTranslator.displayName(langCode)} pack",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+        }
+    }
+
+    fun setLyricsTranslationLanguage(langCode: String) {
+        if (_lyricsTranslationLanguage.value == langCode) return
+        preferences.edit().putString("lyrics_translation_lang", langCode).apply()
+        _lyricsTranslationLanguage.value = langCode
+        clearLyricsTranslationState()
+        if (!_isLyricsTranslationEnabled.value) {
+            preferences.edit().putBoolean("lyrics_translation_enabled", true).apply()
+            _isLyricsTranslationEnabled.value = true
+        }
+    }
+
+    fun toggleRomanization() {
+        val next = !_isRomanizationEnabled.value
+        preferences.edit().putBoolean("lyrics_romanize_enabled", next).apply()
+        _isRomanizationEnabled.value = next
+        if (!next) {
+            romanizeJob?.cancel()
+            _romanizedLyrics.value = emptyMap()
+        }
+    }
+
+    fun romanizeTrackLyrics(lines: List<LyricsLine>) {
+        if (!_isRomanizationEnabled.value || lines.isEmpty()) {
+            _romanizedLyrics.value = emptyMap()
+            return
+        }
+        romanizeJob?.cancel()
+        romanizeJob = viewModelScope.launch(Dispatchers.Default) {
+            val map = LinkedHashMap<Int, String>(lines.size)
+            for (i in lines.indices) {
+                val rom = ScriptRomanizer.romanize(lines[i].content)
+                if (!rom.isNullOrBlank()) {
+                    map[i] = rom
+                }
+            }
+            _romanizedLyrics.value = map
+        }
+    }
+
+    fun toggleLyricsTranslation() {
+        val next = !_isLyricsTranslationEnabled.value
+        preferences.edit().putBoolean("lyrics_translation_enabled", next).apply()
+        _isLyricsTranslationEnabled.value = next
+        if (!next) {
+            clearLyricsTranslationState()
+        }
+    }
+
+    fun clearLyricsTranslationState() {
+        lyricsTranslationJob?.cancel()
+        lyricsTranslationJob = null
+        romanizeJob?.cancel()
+        romanizeJob = null
+        lastTranslatedSourceLang = null
+        _translatedLyrics.value = emptyMap()
+        _romanizedLyrics.value = emptyMap()
+        _isTranslatingLyrics.value = false
+        _translationStatus.value = null
+        _translationError.value = null
+    }
+
+    fun translateTrackLyrics(trackId: String, lines: List<LyricsLine>) {
+        if (!_isLyricsTranslationEnabled.value || trackId.isBlank() || lines.isEmpty()) {
+            clearLyricsTranslationState()
+            return
+        }
+        val targetLang = _lyricsTranslationLanguage.value
+        lyricsTranslationJob?.cancel()
+        _isTranslatingLyrics.value = true
+        _translationError.value = null
+        _translationStatus.value = "Detecting language\u2026"
+        lyricsTranslationJob = viewModelScope.launch {
+            val outcome = try {
+                lyricsTranslator.translateLyrics(
+                    trackId = trackId,
+                    lines = lines,
+                    targetLang = targetLang,
+                    onStatus = { status -> _translationStatus.value = status }
+                )
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                TranslationOutcome.Error(t.localizedMessage ?: "Offline translation unavailable")
+            }
+            when (outcome) {
+                is TranslationOutcome.Success -> {
+                    lastTranslatedSourceLang = outcome.sourceLanguage.takeIf { it.isNotBlank() }
+                    _translatedLyrics.value = outcome.lines
+                    _translationStatus.value = null
+                    _translationError.value = null
+                    _isTranslatingLyrics.value = false
+                    refreshDownloadedLanguageModels()
+                }
+                is TranslationOutcome.Status -> {
+                    _translatedLyrics.value = emptyMap()
+                    _translationStatus.value = outcome.message
+                    _translationError.value = null
+                    _isTranslatingLyrics.value = false
+                }
+                is TranslationOutcome.Error -> {
+                    _translatedLyrics.value = emptyMap()
+                    _translationStatus.value = null
+                    _translationError.value = outcome.message
+                    _isTranslatingLyrics.value = false
+                }
+            }
+        }
+    }
+
 override fun onCleared() {
 Favorites.removeListener(favoriteListener)
 preferences.unregisterOnSharedPreferenceChangeListener(driveRecapPreferenceListener)
 radioRecordingJob?.cancel()
+lyricsTranslationJob?.cancel()
+if (lyricsTranslatorDelegate.isInitialized()) {
+    runCatching { lyricsTranslatorDelegate.value.close() }
+}
 player.removeListener(playbackListener)
 updateAudioEffectSession(false)
 equalizerController.release()

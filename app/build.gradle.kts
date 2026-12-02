@@ -19,7 +19,7 @@ android {
         applicationId = "com.example.kilo"
         minSdk = 24
         targetSdk = 37
-        versionCode = 360
+        versionCode = 361
         versionName = "3.6.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -163,6 +163,8 @@ implementation(libs.androidx.work.runtime.ktx)
         implementation("androidx.media3:media3-ui:1.11.1")
         implementation("io.coil-kt:coil-compose:2.7.0")
         implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.26.5")
+        implementation("com.google.mlkit:translate:17.0.3")
+        implementation("com.google.mlkit:language-id:17.0.6")
         implementation(libs.onnxruntime.android)
         // Oboe for low-latency audio output (native crossfade engine) - 1.9.0+ for 16KB page alignment
         implementation(libs.oboe)

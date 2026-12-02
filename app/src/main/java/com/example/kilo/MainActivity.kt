@@ -285,6 +285,8 @@ import com.example.kilo.ui.components.KiloSection
 import com.example.kilo.ui.design.KiloTheme
 import com.example.kilo.ui.design.KiloThemeSpec
 import com.example.kilo.ui.theme.KiloNextGenTheme
+import com.example.kilo.ui.theme.kiloPressScale
+import com.example.kilo.lyrics.ui.OfflineTranslationSheet
 import com.example.kilo.ui.theme.frostedGlass
 import com.example.kilo.ui.layout.AdaptiveLayoutManager
 import com.example.kilo.ui.layout.AdaptiveLayoutEngine
@@ -1303,14 +1305,72 @@ enum class SkinTheme(
         Color(0xFF102A39), Color(0xFF11192B), Color(0xFF070B14), Color(0xFF182B3A), Color(0xFFF0FAFF), Color(0xFF9FB7C7), glassStyle = true, cardRadius = 26)
 }
 
-private fun primaryCardShape(skin: SkinTheme): androidx.compose.ui.graphics.Shape =
-    RoundedCornerShape(skin.cardRadius.dp)
+data class ThemeVisualConfig(
+    val glowIntensity: Float = 0.70f,
+    val frostMode: Int = 1,
+    val oledBlack: Boolean = false,
+    val cornerPreset: Int = -1,
+    val compactDensity: Boolean = false
+)
 
-private fun primaryBackdrop(skin: SkinTheme): Brush = if (skin.glassStyle) {
-    Brush.radialGradient(listOf(skin.highlight.copy(alpha = if (skin.isLight) 0.12f else 0.30f), skin.canvasMiddle, skin.canvasBottom))
-} else Brush.verticalGradient(listOf(skin.canvasTop, skin.canvasMiddle, skin.canvasBottom))
+val LocalThemeVisualConfig = compositionLocalOf { ThemeVisualConfig() }
 
-private fun primaryPanelColor(skin: SkinTheme): Color = skin.panel
+@Composable
+private fun primaryCardShape(skin: SkinTheme): androidx.compose.ui.graphics.Shape {
+    val preset = LocalThemeVisualConfig.current.cornerPreset
+    val radius = when (preset) {
+        0 -> 24
+        1 -> 16
+        2 -> 8
+        else -> skin.cardRadius
+    }
+    return RoundedCornerShape(radius.dp)
+}
+
+@Composable
+private fun primaryBackdrop(skin: SkinTheme): Brush {
+    val cfg = LocalThemeVisualConfig.current
+    val useOled = cfg.oledBlack && !skin.isLight
+    val baseBottom by animateColorAsState(
+        targetValue = if (useOled) Color.Black else skin.canvasBottom,
+        animationSpec = tween(350),
+        label = "backdropBottom"
+    )
+    val baseMiddle by animateColorAsState(
+        targetValue = if (useOled) Color(0xFF06070A) else skin.canvasMiddle,
+        animationSpec = tween(350),
+        label = "backdropMiddle"
+    )
+    val glowAlpha = (if (skin.isLight) 0.16f else 0.40f) * cfg.glowIntensity.coerceIn(0f, 1f)
+    val glowColor by animateColorAsState(
+        targetValue = skin.highlight.copy(alpha = glowAlpha),
+        animationSpec = tween(350),
+        label = "backdropGlow"
+    )
+    return if (skin.glassStyle || cfg.glowIntensity > 0.05f) {
+        Brush.radialGradient(listOf(glowColor, baseMiddle, baseBottom))
+    } else {
+        Brush.verticalGradient(listOf(skin.canvasTop, baseMiddle, baseBottom))
+    }
+}
+
+@Composable
+private fun primaryPanelColor(skin: SkinTheme): Color {
+    val cfg = LocalThemeVisualConfig.current
+    val alpha = when {
+        skin.isLight && cfg.frostMode == 0 -> 1f
+        skin.isLight -> 0.94f
+        cfg.frostMode == 0 -> 1f
+        cfg.frostMode == 2 -> 0.66f
+        else -> if (skin.glassStyle) 0.78f else 0.88f
+    }
+    val animated by animateColorAsState(
+        targetValue = skin.panel.copy(alpha = alpha),
+        animationSpec = tween(350),
+        label = "panelColor"
+    )
+    return animated
+}
 
 
 enum class BrowseCategoryKind { MOOD, GENRE, LANGUAGE }
@@ -1551,6 +1611,11 @@ data class AppStateModel(
     val downloadWifiOnly: Boolean = true,
     val dolbyAtmosEnabled: Boolean = false,
     val activeSkin: SkinTheme = SkinTheme.SUNSET_GLASS,
+    val themeGlowIntensity: Float = 0.70f,
+    val themeFrostMode: Int = 1,
+    val themeOledBlack: Boolean = false,
+    val themeCornerPreset: Int = -1,
+    val themeCompactDensity: Boolean = false,
     val quickPicks: List<SongItemClean> = emptyList(),
     val curatedForYou: List<SongItemClean> = emptyList(),
     val somethingNew: List<SongItemClean> = emptyList(),
@@ -2175,7 +2240,7 @@ fun VybeRootApp(vm: MainViewModel) {
             } else {
                 playerExpansion.animateTo(
                     targetValue = target,
-                    animationSpec = spring(dampingRatio = 0.88f, stiffness = 520f)
+                    animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 340f)
                 )
             }
         }
@@ -2185,7 +2250,7 @@ fun VybeRootApp(vm: MainViewModel) {
                 playerDragOffsetPx = 0f
                 playerExpansion.animateTo(
                     targetValue = 0f,
-                    animationSpec = spring(dampingRatio = 0.9f, stiffness = 600f)
+                    animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 360f)
                 )
                 vm.setFullScreenPlayer(false)
             }
@@ -2197,6 +2262,13 @@ fun VybeRootApp(vm: MainViewModel) {
             CompositionLocalProvider(
                 LocalUiCustomizations provides state.uiCustomizations,
                 LocalPrimarySkin provides state.activeSkin,
+                LocalThemeVisualConfig provides ThemeVisualConfig(
+                    glowIntensity = state.themeGlowIntensity,
+                    frostMode = state.themeFrostMode,
+                    oledBlack = state.themeOledBlack,
+                    cornerPreset = state.themeCornerPreset,
+                    compactDensity = state.themeCompactDensity
+                ),
                 LocalTourAnchorRegistry provides tourRegistry
             ) {
                 VybeMainScaffold(vm)
@@ -2208,8 +2280,15 @@ fun VybeRootApp(vm: MainViewModel) {
                             .graphicsLayer {
                                 val p = playerExpansion.value.coerceIn(0f, 1f)
                                 val h = size.height.coerceAtLeast(1f)
+                                val dragRatio = (playerDragOffsetPx.coerceAtLeast(0f) / h).coerceIn(0f, 1f)
+                                val dragScale = 1f - (dragRatio * 0.06f)
                                 translationY = ((1f - p) * h) + playerDragOffsetPx.coerceAtLeast(0f)
-                                alpha = p
+                                scaleX = dragScale
+                                scaleY = dragScale
+                                if (dragRatio > 0.005f) {
+                                    shape = RoundedCornerShape((dragRatio * 28f).dp)
+                                    clip = true
+                                }
                             }
                     ) {
                         BitchordFullScreenPlayer(
@@ -2531,7 +2610,16 @@ fun VybeMainScaffold(vm: MainViewModel) {
                                 .fillMaxSize()
                                 .align(Alignment.TopCenter)
                         ) {
-                            when (state.currentScreen) {
+                            AnimatedContent(
+                                targetState = state.currentScreen,
+                                transitionSpec = {
+                                    (fadeIn(tween(130, easing = FastOutSlowInEasing)) +
+                                        slideInVertically(tween(160, easing = FastOutSlowInEasing)) { 18 }) togetherWith
+                                        fadeOut(tween(90))
+                                },
+                                label = "kiloScreenTab"
+                            ) { screen ->
+                            when (screen) {
                                 ScreenNav.HOME -> PersonalizedHomeScreen(vm)
                                 ScreenNav.EXPLORE -> KiloBrowseScreen(vm)
                                 ScreenNav.LIBRARY -> LibraryScreen(vm)
@@ -2562,6 +2650,7 @@ fun VybeMainScaffold(vm: MainViewModel) {
                                 ScreenNav.KARAOKE -> KiloSingModeScreen(vm)
                                 ScreenNav.SING -> KiloSingModeScreen(vm)
                                 else -> PersonalizedHomeScreen(vm)
+                            }
                             }
                         }
                     }
@@ -2901,7 +2990,7 @@ fun FreshFriendlyHomeScreen(vm: MainViewModel) {
             } else {
                 item(key = "shelf_row_$index") {
                     LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(if (family == 0) 13.dp else 11.dp)) {
-                        items(visibleSongs, key = { "art_${index}_${it.videoId.ifBlank { it.id }}" }, contentType = { "song_card" }) { song ->
+                        itemsIndexed(visibleSongs, key = { cardIdx, song -> "art_${index}_${song.videoId.ifBlank { song.id }}_$cardIdx" }, contentType = { _, _ -> "song_card" }) { _, song ->
                             PrimaryArtworkTile(song, skin, if (skin.ordinal == 9) 3 else family) { vm.playSongFromShelf(song, visibleSongs) }
                         }
                     }
@@ -2941,7 +3030,7 @@ fun FreshFriendlyHomeScreen(vm: MainViewModel) {
                 } else {
                     item(key = "all_quick_picks_row") {
                         LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(11.dp)) {
-                            items(allQuickPicks, key = { "all_quick_art_${it.videoId.ifBlank { it.id }}" }, contentType = { "song_card" }) { song ->
+                            itemsIndexed(allQuickPicks, key = { cardIdx, song -> "all_quick_art_${song.videoId.ifBlank { song.id }}_$cardIdx" }, contentType = { _, _ -> "song_card" }) { _, song ->
                                 PrimaryArtworkTile(song, skin, family) { vm.playSongFromShelf(song, allQuickPicks) }
                             }
                         }
@@ -3000,7 +3089,7 @@ fun FreshFriendlyHomeScreen(vm: MainViewModel) {
                     } else {
                         item(key = "category_quick_picks_row") {
                             LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(11.dp)) {
-                                items(categoryQuickPicks, key = { "category_quick_art_${it.videoId.ifBlank { it.id }}" }, contentType = { "song_card" }) { song ->
+                                itemsIndexed(categoryQuickPicks, key = { cardIdx, song -> "category_quick_art_${song.videoId.ifBlank { song.id }}_$cardIdx" }, contentType = { _, _ -> "song_card" }) { _, song ->
                                     PrimaryArtworkTile(song, skin, family) { vm.playSongFromShelf(song, categoryQuickPicks) }
                                 }
                             }
@@ -3071,7 +3160,7 @@ fun FreshFriendlyHomeScreen(vm: MainViewModel) {
                     }
                 }
                 LazyRow(contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(11.dp)) {
-                    items(radarSongs, key = { "radar_${section.id}_${it.videoId.ifBlank { it.id }}" }, contentType = { "song_card" }) { song ->
+                    itemsIndexed(radarSongs, key = { cardIdx, song -> "radar_${section.id}_${song.videoId.ifBlank { song.id }}_$cardIdx" }, contentType = { _, _ -> "song_card" }) { _, song ->
                         PrimaryArtworkTile(song, skin, family) { vm.playDiscoveryTrack(song.id, section.title) }
                     }
                 }
@@ -3332,7 +3421,7 @@ private fun PrimaryStyleHeroCard(song: SongItemClean, skin: SkinTheme, eyebrow: 
 @Composable
 private fun PrimaryQuickTile(song: SongItemClean, skin: SkinTheme, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Row(
-        modifier.height(66.dp).clip(primaryCardShape(skin)).background(primaryPanelColor(skin)).clickable { onClick() }
+        modifier.height(66.dp).kiloPressScale().clip(primaryCardShape(skin)).background(primaryPanelColor(skin)).clickable { onClick() }
             .then(if (skin.layoutFamily == 0) Modifier.border(1.dp, skin.foreground.copy(alpha = 0.09f), primaryCardShape(skin)) else Modifier),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -3345,7 +3434,7 @@ private fun PrimaryQuickTile(song: SongItemClean, skin: SkinTheme, modifier: Mod
 private fun PrimaryArtworkTile(song: SongItemClean, skin: SkinTheme, family: Int, onClick: () -> Unit) {
     val widths = listOf(168, 148, 164, 204, 142, 182, 164, 136, 158, 152, 198, 180, 206, 188, 156, 176)
     val width = widths[skin.ordinal].dp
-    Column(Modifier.width(width).clickable { onClick() }) {
+    Column(Modifier.width(width).kiloPressScale().clickable { onClick() }) {
         AsyncImage(song.coverUrl, contentDescription = song.title, modifier = Modifier.fillMaxWidth().height(if (family == 3) 204.dp else 154.dp).clip(primaryCardShape(skin)), contentScale = ContentScale.Crop)
         Spacer(Modifier.height(8.dp))
         Text(song.title, color = skin.foreground, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -3355,7 +3444,7 @@ private fun PrimaryArtworkTile(song: SongItemClean, skin: SkinTheme, family: Int
 
 @Composable
 private fun PrimaryWaveCard(song: SongItemClean, skin: SkinTheme, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Row(modifier.fillMaxWidth().clip(primaryCardShape(skin)).background(primaryPanelColor(skin)).clickable { onClick() }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.fillMaxWidth().kiloPressScale().clip(primaryCardShape(skin)).background(primaryPanelColor(skin)).clickable { onClick() }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
         AsyncImage(song.coverUrl, contentDescription = song.title, modifier = Modifier.size(76.dp).clip(primaryCardShape(skin)), contentScale = ContentScale.Crop)
         Column(Modifier.weight(1f).padding(horizontal = 13.dp)) {
             Text("NOW IN THE MIX", color = skin.highlight, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp)
@@ -4279,19 +4368,19 @@ fun SongOverflowMenuButton(
     }
 }
 
-fun Modifier.prismPressScale(pressedScale: Float = 0.96f): Modifier = composed {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed) pressedScale else 1f,
-        animationSpec = spring(stiffness = 700f),
-        label = "prismPressScale"
+@Composable
+private fun MiniPlayerProgressLine(vm: MainViewModel, color: Color) {
+    val posState by vm.playbackPosition.collectAsState()
+    LinearProgressIndicator(
+        progress = { posState.progress.coerceIn(0f, 1f) },
+        modifier = Modifier.fillMaxWidth().height(2.dp),
+        color = color,
+        trackColor = Color.White.copy(alpha = 0.08f)
     )
-    this.graphicsLayer {
-        scaleX = scale
-        scaleY = scale
-    }
 }
+
+fun Modifier.prismPressScale(pressedScale: Float = 0.96f): Modifier =
+    this.kiloPressScale(pressedScale = pressedScale)
 
 @Composable
 fun BitchordFloatingMiniPlayer(
@@ -4319,9 +4408,6 @@ fun BitchordFloatingMiniPlayer(
         animationSpec = spring(stiffness = 600f),
         label = "miniSwipeX"
     )
-    val progressValue by remember(state.progress) {
-        derivedStateOf { state.progress.coerceIn(0f, 1f) }
-    }
     val playerBrush = if (skin.glassStyle) {
         Brush.horizontalGradient(listOf(skin.foreground.copy(alpha = if (skin.isLight) 0.60f else 0.10f), skin.highlight.copy(alpha = 0.13f), skin.panel.copy(alpha = 0.92f)))
     } else Brush.horizontalGradient(listOf(skin.panel, skin.canvasBottom))
@@ -4352,12 +4438,7 @@ fun BitchordFloatingMiniPlayer(
             }
             .clickable { onExpand() }
     ) {
-        LinearProgressIndicator(
-            progress = { progressValue },
-            modifier = Modifier.fillMaxWidth().height(2.dp),
-            color = playerAccent,
-            trackColor = Color.White.copy(alpha = 0.08f)
-        )
+        MiniPlayerProgressLine(vm = vm, color = playerAccent)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -4367,14 +4448,20 @@ fun BitchordFloatingMiniPlayer(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                 if (custom["showCoverArt"] != false) {
-                    AsyncImage(
-                        model = song.coverUrl,
-                        contentDescription = song.title,
-                        modifier = Modifier
-                            .size(if (compact) 38.dp else 44.dp)
-                            .clip(playerArtworkShape(playerStyle)),
-                        contentScale = ContentScale.Crop
-                    )
+                    Crossfade(
+                        targetState = song.coverUrl,
+                        animationSpec = tween(240),
+                        label = "miniArtFade"
+                    ) { cover ->
+                        AsyncImage(
+                            model = cover,
+                            contentDescription = song.title,
+                            modifier = Modifier
+                                .size(if (compact) 38.dp else 44.dp)
+                                .clip(playerArtworkShape(playerStyle)),
+                            contentScale = ContentScale.Crop
+                        )
+                    }
                     Spacer(modifier = Modifier.width(12.dp))
                 }
                 Column(modifier = Modifier.weight(1f)) {
@@ -4659,12 +4746,13 @@ fun BitchordFullScreenPlayer(
         animationSpec = tween(350),
         label = "fullPlayerAccent"
     )
+    val posState by vm.playbackPosition.collectAsState()
     var isSeeking by remember(song.id) { mutableStateOf(false) }
-    var seekProgress by remember(song.id) { mutableFloatStateOf(state.progress) }
-    LaunchedEffect(state.progress, isSeeking) {
-        if (!isSeeking) seekProgress = state.progress
+    var seekProgress by remember(song.id) { mutableFloatStateOf(posState.progress) }
+    LaunchedEffect(posState.progress, isSeeking) {
+        if (!isSeeking) seekProgress = posState.progress
     }
-    val remainingMs = (state.currentDurationMs - state.currentPosMs).coerceAtLeast(0L)
+    val remainingMs = (posState.durationMs.coerceAtLeast(state.currentDurationMs) - posState.positionMs).coerceAtLeast(0L)
     val familyArtworkSize = when (skin.layoutFamily) { 0 -> 274; 1 -> 232; 2 -> 278; 3 -> 314; else -> 254 }
     val baseArtworkSize = familyArtworkSize + (skin.ordinal % 3 - 1) * 18
     val artworkWidthLimit = (configuration.screenWidthDp - if (expandedWindow) 96 else 40).coerceAtLeast(180)
@@ -4762,7 +4850,7 @@ fun BitchordFullScreenPlayer(
                     if (!song.id.startsWith("radio:")) {
                         CurrentSyncedLyricLine(
                             song = song,
-                            positionMs = state.currentPosMs,
+                            positionMs = posState.positionMs,
                             accent = Color.White,
                             onOpenLyrics = { vm.togglePlayerOverlayTab(OverlayTab.LYRICS) }
                         )
@@ -4785,8 +4873,8 @@ fun BitchordFullScreenPlayer(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    val canvasProgress by remember(state.progress) {
-                        derivedStateOf { state.progress.coerceIn(0f, 1f) }
+                    val canvasProgress by remember(posState.progress) {
+                        derivedStateOf { posState.progress.coerceIn(0f, 1f) }
                     }
                     LinearProgressIndicator(
                         progress = { canvasProgress },
@@ -4927,7 +5015,7 @@ fun BitchordFullScreenPlayer(
                     when (state.playerOverlayTab) {
                         OverlayTab.LYRICS -> SyncedLyricsOverlay(
                             song = song,
-                            positionMs = state.currentPosMs,
+                            positionMs = posState.positionMs,
                             onSeek = { timeMs ->
                                 if (state.currentDurationMs > 0L) vm.seekTo((timeMs.toFloat() / state.currentDurationMs).coerceIn(0f, 1f))
                             },
@@ -5293,7 +5381,7 @@ fun BitchordFullScreenPlayer(
                         Spacer(modifier = Modifier.height(8.dp))
                         CurrentSyncedLyricLine(
                             song = song,
-                            positionMs = state.currentPosMs,
+                            positionMs = posState.positionMs,
                             accent = playerAccent,
                             onOpenLyrics = { vm.togglePlayerOverlayTab(OverlayTab.LYRICS) }
                         )
@@ -5717,8 +5805,9 @@ private fun ColumnScope.FullScreenPlayerTransportSection(
     onOpenPlaybackTools: () -> Unit,
     vm: MainViewModel
 ) {
-    val sliderProgress by remember(state.progress, isSeeking, seekProgress) {
-        derivedStateOf { if (isSeeking) seekProgress else state.progress.coerceIn(0f, 1f) }
+    val posState by vm.playbackPosition.collectAsState()
+    val sliderProgress by remember(posState.progress, isSeeking, seekProgress) {
+        derivedStateOf { if (isSeeking) seekProgress else posState.progress.coerceIn(0f, 1f) }
     }
     Slider(
         value = sliderProgress,
@@ -5741,7 +5830,7 @@ private fun ColumnScope.FullScreenPlayerTransportSection(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            formatMillis(state.currentPosMs),
+            formatMillis(posState.positionMs),
             color = skin.foreground.copy(alpha = 0.72f),
             fontSize = 12.sp,
             style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
@@ -6033,6 +6122,7 @@ fun BitChordBottomNavPill(state: AppStateModel, vm: MainViewModel) {
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
+                    .kiloPressScale(pressedScale = 0.94f)
                     .registerTourTarget(tourRegistry, tabTargetKey)
                     .clip(primaryCardShape(skin))
                     .background(if (selected) accent.copy(alpha = if (skin.glassStyle) 0.28f else 0.22f) else Color.Transparent)
@@ -6071,7 +6161,9 @@ private fun PersonalizedHomeScreen(vm: MainViewModel) {
     val recentSongs = remember(state.activeSong.id, state.playlist.size) {
         val queue = state.playlist
         val currentQueue = if (queue.isNotEmpty()) queue.drop(state.currentIndex.coerceIn(0, queue.lastIndex)) + queue.take(state.currentIndex.coerceAtLeast(0)) else emptyList()
-        (currentQueue + SessionStore.recentSongs()).distinctBy { it.id }.take(12)
+        (currentQueue + SessionStore.recentSongs())
+            .filterNot { it.id.startsWith("karaoke_rec_") || it.album.equals("Karaoke Recording", ignoreCase = true) }
+            .distinctBy { it.id }.take(12)
     }
     val quickSongs = remember(state.quickPicks, state.homeShelves) {
         (state.quickPicks + state.homeShelves.filter { it.title.contains("quick", true) }.flatMap { it.songs })
@@ -6435,7 +6527,7 @@ private fun PersonalizedHomeScreen(vm: MainViewModel) {
         if (state.spotifyLoggedIn && state.spotifyFeaturedPlaylists.isNotEmpty()) item(key = "home_spotify_featured_playlists") {
             HomeSectionHeading("Featured Playlists", "Curated playlists from Spotify", SpotifyColors.GREEN)
             LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                items(state.spotifyFeaturedPlaylists, key = { "spotify_featured_${it.id}" }) { playlist ->
+                itemsIndexed(state.spotifyFeaturedPlaylists, key = { idx, playlist -> "spotify_featured_${playlist.id}_$idx" }) { _, playlist ->
                     PlaylistQuickCard(
                         title = playlist.name,
                         subtitle = "${playlist.trackCount} songs \u00B7 Spotify",
@@ -6464,7 +6556,7 @@ private fun PersonalizedHomeScreen(vm: MainViewModel) {
         if (state.spotifyLoggedIn && state.selectedSpotifyCategory != null && state.spotifyCategoryPlaylists.isNotEmpty()) item(key = "home_spotify_category_playlists") {
             HomeSectionHeading("Playlists in ${state.selectedSpotifyCategory?.name}", "Browse ${state.selectedSpotifyCategory?.name} playlists", SpotifyColors.GREEN)
             LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                items(state.spotifyCategoryPlaylists, key = { "spotify_cat_playlist_${it.id}" }) { playlist ->
+                itemsIndexed(state.spotifyCategoryPlaylists, key = { idx, playlist -> "spotify_cat_playlist_${playlist.id}_$idx" }) { _, playlist ->
                     PlaylistQuickCard(
                         title = playlist.name,
                         subtitle = "${playlist.trackCount} songs \u00B7 Spotify",
@@ -6848,7 +6940,7 @@ private fun HomeSongCarousel(title: String, songs: List<SongItemClean>, skin: Sk
     if (songs.isEmpty()) return
     HomeSectionHeading(title, subtitle, skin.highlight)
     LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        items(songs.take(12), key = { "${title}_${it.videoId.ifBlank { it.id }}" }, contentType = { "song_card" }) { song ->
+        itemsIndexed(songs.take(12), key = { idx, song -> "${title}_${song.videoId.ifBlank { song.id }}_$idx" }, contentType = { _, _ -> "song_card" }) { _, song ->
             PrimaryArtworkTile(song, skin, skin.layoutFamily) { vm.playSongFromShelf(song, songs) }
         }
     }
@@ -7102,7 +7194,7 @@ private fun SpotifyCategoriesGrid(
         horizontalArrangement = Arrangement.spacedBy(9.dp),
         verticalArrangement = Arrangement.spacedBy(9.dp)
     ) {
-        items(categories.size, key = { index -> "spotify_category_${categories[index].id}" }) { index ->
+        items(categories.size, key = { index -> "spotify_category_${categories[index].id}_$index" }) { index ->
             val category = categories[index]
             CategoryCard(
                 title = category.name,
@@ -9258,7 +9350,7 @@ private fun ArtistsBrowseScreen(vm: MainViewModel) {
                 }
             } else if (state.artistBrowseResults.isNotEmpty()) {
                 item { HomeSectionHeading(if (query.isBlank()) "Picked for your sound" else "Results", "Open an artist or follow them", accent) }
-                items(state.artistBrowseResults, key = { "browse_artist_${it.id}" }, contentType = { "artist" }) { artist ->
+                itemsIndexed(state.artistBrowseResults, key = { idx, artist -> "browse_artist_${artist.id}_$idx" }, contentType = { _, _ -> "artist" }) { _, artist ->
                     ArtistSearchRow(
                         artist = artist,
                         following = followedArtists.any { it.equals(artist.name, true) },
@@ -9717,6 +9809,31 @@ fun BitChordSettingsScreen(vm: MainViewModel) {
                     ).show()
                 }
             )
+            HorizontalDivider(color = Color.White.copy(alpha = 0.06f), modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+            var showOfflineTranslationSheet by remember { mutableStateOf(false) }
+            val downloadedTranslationLangs by vm.downloadedLanguageModels.collectAsState()
+            val downloadingTranslationLangs by vm.downloadingLanguageModels.collectAsState()
+            val activeTranslationLang by vm.lyricsTranslationLanguage.collectAsState()
+            SettingsRowItem(
+                icon = Icons.Default.Translate,
+                title = "Offline Translation Languages",
+                subtitle = "${downloadedTranslationLangs.size} languages downloaded",
+                trailingValue = activeTranslationLang.uppercase(Locale.ROOT),
+                onClick = { showOfflineTranslationSheet = true }
+            )
+            if (showOfflineTranslationSheet) {
+                OfflineTranslationSheet(
+                    selectedLanguage = activeTranslationLang,
+                    downloadedLanguages = downloadedTranslationLangs,
+                    downloadingLanguages = downloadingTranslationLangs,
+                    accent = accent,
+                    onSelectLanguage = { vm.setLyricsTranslationLanguage(it) },
+                    onDownloadLanguage = { vm.downloadOfflineLanguage(it) },
+                    onDeleteLanguage = { vm.deleteOfflineLanguage(it) },
+                    onRefresh = { vm.refreshDownloadedLanguageModels() },
+                    onDismiss = { showOfflineTranslationSheet = false }
+                )
+            }
         }
 
         SettingsSectionHeader("AUDIO QUALITY")
@@ -10431,22 +10548,161 @@ fun AppAppearanceScreen(vm: MainViewModel) {
             color = skin.mutedForeground, fontSize = 13.sp, lineHeight = 19.sp,
             modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp)
         )
-        SettingsSectionHeader("CHOOSE A COMPLETE LOOK")
+        SettingsSectionHeader("LIVE APPEARANCE PREVIEW")
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(primaryCardShape(skin))
+                .background(primaryBackdrop(skin))
+                .border(1.dp, skin.foreground.copy(alpha = 0.12f), primaryCardShape(skin))
+                .padding(14.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    Column {
+                        Text("PRISM \u00D7 BITCHORD", color = accent, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.2.sp)
+                        Text(skin.title, color = skin.foreground, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(accent),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Default.PlayArrow, contentDescription = null, tint = if (skin.isLight) Color.White else Color.Black, modifier = Modifier.size(18.dp))
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(primaryCardShape(skin))
+                        .background(primaryPanelColor(skin))
+                        .border(1.dp, skin.foreground.copy(alpha = 0.08f), primaryCardShape(skin))
+                        .padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Brush.linearGradient(listOf(accent, skin.canvasTop)))
+                    )
+                    Column(Modifier.weight(1f)) {
+                        Text("Midnight City \u00B7 FLAC 24-bit", color = skin.foreground, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("4-level elevation \u00B7 Specular glass", color = skin.mutedForeground, fontSize = 10.sp, maxLines = 1)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(accent.copy(alpha = 0.18f))
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Text("LIVE", color = accent, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold)
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        SettingsSectionHeader("FINE-TUNING STUDIO")
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(primaryCardShape(skin))
+                .background(primaryPanelColor(skin))
+                .border(1.dp, skin.foreground.copy(alpha = 0.09f), primaryCardShape(skin))
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("Ambient Glow Intensity", color = skin.foreground, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "${(state.themeGlowIntensity * 100).toInt()}%",
+                    color = accent,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
+                )
+            }
+            Slider(
+                value = state.themeGlowIntensity,
+                onValueChange = { vm.setThemeGlowIntensity(it) },
+                colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent, inactiveTrackColor = skin.foreground.copy(alpha = 0.16f))
+            )
+            Text("Surface Frost", color = skin.foreground, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(0 to "Solid", 1 to "Tinted Glass", 2 to "Ultra Frosted").forEach { (mode, label) ->
+                    val active = state.themeFrostMode == mode
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .kiloPressScale()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (active) accent.copy(alpha = 0.22f) else skin.foreground.copy(alpha = 0.06f))
+                            .border(1.dp, if (active) accent else skin.foreground.copy(alpha = 0.1f), RoundedCornerShape(10.dp))
+                            .clickable { vm.setThemeFrostMode(mode) }
+                            .padding(vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(label, color = if (active) accent else skin.mutedForeground, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
+                }
+            }
+            Text("Corner Geometry", color = skin.foreground, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(-1 to "Theme", 0 to "Soft 24", 1 to "Bal 16", 2 to "Sharp 8").forEach { (preset, label) ->
+                    val active = state.themeCornerPreset == preset
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .kiloPressScale()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (active) accent.copy(alpha = 0.22f) else skin.foreground.copy(alpha = 0.06f))
+                            .border(1.dp, if (active) accent else skin.foreground.copy(alpha = 0.1f), RoundedCornerShape(10.dp))
+                            .clickable { vm.setThemeCornerPreset(preset) }
+                            .padding(vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(label, color = if (active) accent else skin.mutedForeground, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Pure OLED Black", color = skin.foreground, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Deep #000000 canvas on dark themes", color = skin.mutedForeground, fontSize = 11.sp)
+                }
+                Switch(checked = state.themeOledBlack, onCheckedChange = { vm.setThemeOledBlack(it) })
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Compact Density", color = skin.foreground, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Tighter list spacing across shelves", color = skin.mutedForeground, fontSize = 11.sp)
+                }
+                Switch(checked = state.themeCompactDensity, onCheckedChange = { vm.setThemeCompactDensity(it) })
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        SettingsSectionHeader("CHOOSE A COMPLETE LOOK (${SkinTheme.values().size} THEMES)")
         SkinTheme.values().toList().chunked(2).forEach { rowSkins ->
             Row(horizontalArrangement = Arrangement.spacedBy(9.dp), modifier = Modifier.fillMaxWidth()) {
                 rowSkins.forEach { skin ->
                     val selected = state.activeSkin == skin
                     val shape = primaryCardShape(skin)
                     Column(
-                        modifier = Modifier.weight(1f).heightIn(min = 188.dp).clip(shape)
+                        modifier = Modifier.weight(1f).heightIn(min = 188.dp).kiloPressScale().clip(shape)
                             .background(primaryBackdrop(skin))
-                            .border(1.dp, if (selected) skin.highlight else skin.foreground.copy(alpha = 0.15f), shape)
+                            .border(if (selected) 1.5.dp else 1.dp, if (selected) skin.highlight else skin.foreground.copy(alpha = 0.15f), shape)
                             .clickable { vm.setSkin(skin) }.padding(10.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                             Box(Modifier.size(9.dp).clip(CircleShape).background(skin.highlight))
-                            Text(skin.title, color = skin.foreground, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(skin.title, color = skin.foreground, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            if (selected) {
+                                Icon(Icons.Default.CheckCircle, contentDescription = "Active", tint = skin.highlight, modifier = Modifier.size(14.dp))
+                            }
                         }
                         AppLayoutPreview(skin)
                         Text(skin.description, color = skin.mutedForeground, fontSize = 9.sp, lineHeight = 12.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
@@ -11321,7 +11577,7 @@ fun SearchScreen(vm: MainViewModel) {
         if (state.searchQuery.isBlank() && state.searchSuggestions.isNotEmpty()) {
             KiloSection("RECENT SEARCHES", accent = accent)
             LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(state.searchSuggestions.take(8), key = { "recent_search_$it" }, contentType = { "search_suggestion" }) { recent ->
+                itemsIndexed(state.searchSuggestions.take(8), key = { idx, recent -> "recent_search_${recent}_$idx" }, contentType = { _, _ -> "search_suggestion" }) { _, recent ->
                     FilterChip(selected = false, onClick = { vm.onSearchQueryChanged(recent) }, label = { Text(recent, maxLines = 1) })
                 }
             }
@@ -11437,7 +11693,7 @@ fun SearchScreen(vm: MainViewModel) {
             if (state.searchQuery.isNotBlank() && !state.isSearching && state.artistSearchResults.isEmpty()) {
                 item { Text("No artists found for this search.", color = skin.foreground.copy(alpha = 0.62f), modifier = Modifier.padding(horizontal = 24.dp, vertical = 20.dp)) }
             }
-            itemsIndexed(state.artistSearchResults, key = { _, artist -> "artist-tab-${artist.id}" }, contentType = { _, _ -> "artist" }) { _, artist ->
+            itemsIndexed(state.artistSearchResults, key = { idx, artist -> "artist-tab-${artist.id}_$idx" }, contentType = { _, _ -> "artist" }) { _, artist ->
                 ArtistSearchRow(artist, artist.name in state.listenerProfile.followedArtists, { vm.toggleFollowedArtist(artist.name) }) { vm.openArtist(artist) }
             }
         } else if (selectedSearchTab == 2) {
@@ -11723,7 +11979,7 @@ fun ArtistDetailScreen(vm: MainViewModel) {
                 item { SettingsSectionHeader("ALBUMS & SINGLES") }
                 item {
                     LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        itemsIndexed(state.artistAlbums, key = { _, album -> album.albumBrowseId }, contentType = { _, _ -> "album" }) { _, album ->
+                        itemsIndexed(state.artistAlbums, key = { idx, album -> "${album.albumBrowseId}_$idx" }, contentType = { _, _ -> "album" }) { _, album ->
                             Column(Modifier.width(132.dp).clickable { vm.openArtistAlbum(album) }) {
                                 AsyncImage(model = album.coverUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(132.dp).clip(RoundedCornerShape(14.dp)))
                                 Spacer(Modifier.height(6.dp))
@@ -12501,7 +12757,7 @@ fun LibraryScreen(vm: MainViewModel) {
                             item(key = "kilo_artists_heading") {
                                 KiloSection("FOLLOWED ARTISTS", accent = accent)
                             }
-                            items(followedArtists, key = { "library_artist_${it.lowercase(Locale.ROOT)}" }, contentType = { "artist" }) { name ->
+                            itemsIndexed(followedArtists, key = { idx, name -> "library_artist_${name.lowercase(Locale.ROOT)}_$idx" }, contentType = { _, _ -> "artist" }) { _, name ->
                                 val representative = artistArtworkSongs.firstOrNull { it.artist.equals(name, true) }
                                 ArtistSearchRow(
                                     ArtistItem("library:${name.lowercase(Locale.ROOT)}", name, "Followed artist",
@@ -12538,7 +12794,7 @@ fun LibraryScreen(vm: MainViewModel) {
                         item(key = "spotify_albums_heading") {
                             KiloSection("YOUR SPOTIFY ALBUMS", accent = SpotifyColors.GREEN)
                         }
-                        items(state.spotifyLibrary?.albums ?: emptyList(), key = { "spotify_album_${it.album.uri}" }, contentType = { "album" }) { spotifyAlbum ->
+                        itemsIndexed(state.spotifyLibrary?.albums ?: emptyList(), key = { idx, spotifyAlbum -> "spotify_album_${spotifyAlbum.album.uri}_$idx" }, contentType = { _, _ -> "album" }) { _, spotifyAlbum ->
                             SpotifyAlbumRow(spotifyAlbum, vm, skin)
                         }
                     }
@@ -12887,7 +13143,7 @@ fun LibraryScreen(vm: MainViewModel) {
                                 style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
                             )
                         }
-                        items(importedSpotifyPlaylists, key = { "sp_imp_pl_${it.id}" }) { pl ->
+                        itemsIndexed(importedSpotifyPlaylists, key = { idx, pl -> "sp_imp_pl_${pl.id}_$idx" }) { _, pl ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -12918,7 +13174,7 @@ fun LibraryScreen(vm: MainViewModel) {
                                 }
                             }
                         }
-                        items(liveSpotifyPlaylists, key = { "sp_live_pl_${it.id}" }) { pl ->
+                        itemsIndexed(liveSpotifyPlaylists, key = { idx, pl -> "sp_live_pl_${pl.id}_$idx" }) { _, pl ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()

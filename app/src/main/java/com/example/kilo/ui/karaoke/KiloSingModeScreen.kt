@@ -56,6 +56,8 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -101,6 +103,7 @@ import com.example.kilo.karaoke.KaraokeModelEngine
 import com.example.kilo.karaoke.KaraokeModelState
 import com.example.kilo.lyrics.LyricsManager
 import com.example.kilo.lyrics.models.Lyrics
+import com.example.kilo.lyrics.ui.OfflineTranslationSheet
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.sin
@@ -132,6 +135,17 @@ fun KiloSingModeScreen(vm: MainViewModel) {
     var showModelSheet by remember { mutableStateOf(false) }
     var showRecordingsSheet by remember { mutableStateOf(false) }
     var showDownloadFolderDialog by remember { mutableStateOf(false) }
+    var showOfflineTranslationSheet by remember { mutableStateOf(false) }
+    val mlTranslationEnabled by vm.isLyricsTranslationEnabled.collectAsState()
+    val romanizationEnabled by vm.isRomanizationEnabled.collectAsState()
+    val romanizedMap by vm.romanizedLyrics.collectAsState()
+    val mlTranslationLang by vm.lyricsTranslationLanguage.collectAsState()
+    val mlTranslatedMap by vm.translatedLyrics.collectAsState()
+    val mlIsTranslating by vm.isTranslatingLyrics.collectAsState()
+    val mlTranslationStatus by vm.translationStatus.collectAsState()
+    val mlTranslationError by vm.translationError.collectAsState()
+    val downloadedLangs by vm.downloadedLanguageModels.collectAsState()
+    val downloadingLangs by vm.downloadingLanguageModels.collectAsState()
     val recordAudioPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -154,13 +168,15 @@ fun KiloSingModeScreen(vm: MainViewModel) {
             }
         }
     }
+    val posState by vm.playbackPosition.collectAsState()
     var isSeeking by remember(song.id) { mutableStateOf(false) }
-    var seekProgress by remember(song.id) { mutableFloatStateOf(state.progress) }
+    var seekProgress by remember(song.id) { mutableFloatStateOf(posState.progress) }
 
     val stripProgress by com.example.kilo.karaoke.BackgroundVocalStripper.getProgressFlow(song.id.ifBlank { song.videoId }).collectAsState()
+    val waitingForOtherSong by vm.singWaitingForOtherSong.collectAsState()
 
-    LaunchedEffect(state.progress, isSeeking) {
-        if (!isSeeking) seekProgress = state.progress
+    LaunchedEffect(posState.progress, isSeeking) {
+        if (!isSeeking) seekProgress = posState.progress
     }
 
     LaunchedEffect(song.id, song.videoId, selectedEngine) {
@@ -173,16 +189,31 @@ fun KiloSingModeScreen(vm: MainViewModel) {
         vm.startSingStemSeparationIfAvailable()
     }
 
-    val statusLabel = when (val engine = engineState) {
-        is KaraokeEngineState.DownloadingModel ->
-            "Downloading AI Model (${(engine.progress * 100).toInt()}%) \u00B7 Original Audio"
-        is KaraokeEngineState.AiSeparating -> {
+    LaunchedEffect(lyrics, mlTranslationEnabled, mlTranslationLang, song.id) {
+        val active = lyrics ?: return@LaunchedEffect
+        if (mlTranslationEnabled) {
+            vm.translateTrackLyrics(song.videoId.ifBlank { song.id }, active.lines)
+        }
+    }
+    LaunchedEffect(lyrics, romanizationEnabled, song.id) {
+        val active = lyrics ?: return@LaunchedEffect
+        if (romanizationEnabled) {
+            vm.romanizeTrackLyrics(active.lines)
+        }
+    }
+
+    val statusLabel = when {
+        !waitingForOtherSong.isNullOrBlank() ->
+            "Waiting for \"${waitingForOtherSong}\"'s vocals to be stripped\u2026"
+        engineState is KaraokeEngineState.DownloadingModel ->
+            "Downloading AI Model (${((engineState as KaraokeEngineState.DownloadingModel).progress * 100).toInt()}%) \u00B7 Original Audio"
+        engineState is KaraokeEngineState.AiSeparating -> {
             val pct = (separationProgress.progressFraction * 100).toInt().coerceIn(0, 99)
             val secsLeft = separationProgress.estimatedRemainingSeconds
             if (secsLeft > 0) "Vocals stripped \u00B7 $pct% \u00B7 ~${secsLeft}s left"
             else "Vocals stripped \u00B7 $pct%"
         }
-        is KaraokeEngineState.AiReady -> if (separationProgress.isSeparating) {
+        engineState is KaraokeEngineState.AiReady -> if (separationProgress.isSeparating) {
             val pct = (separationProgress.progressFraction * 100).toInt().coerceIn(0, 99)
             val secsLeft = separationProgress.estimatedRemainingSeconds
             if (secsLeft > 0) "Vocals stripped \u00B7 $pct% \u00B7 ~${secsLeft}s left"
@@ -190,7 +221,7 @@ fun KiloSingModeScreen(vm: MainViewModel) {
         } else {
             "AI Vocal Removal Active \u00B7 ${selectedEngine.title.substringBefore(" (")}"
         }
-        is KaraokeEngineState.DspActive -> "Original Audio \u00B7 Ready"
+        else -> "Original Audio \u00B7 Ready"
     }
 
     Box(
@@ -265,21 +296,133 @@ fun KiloSingModeScreen(vm: MainViewModel) {
                     )
                 }
 
-                Box(
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(if (romanizationEnabled) accent.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.08f))
+                            .border(
+                                1.dp,
+                                if (romanizationEnabled) accent.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.14f),
+                                RoundedCornerShape(999.dp)
+                            )
+                            .clickable { vm.toggleRomanization() }
+                            .padding(horizontal = 8.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            text = "ABC",
+                            color = if (romanizationEnabled) accent else Color.White,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(if (mlTranslationEnabled) accent.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.08f))
+                            .border(
+                                1.dp,
+                                if (mlTranslationEnabled) accent.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.14f),
+                                RoundedCornerShape(999.dp)
+                            )
+                            .padding(horizontal = 8.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.clickable { vm.toggleLyricsTranslation() },
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            if (mlIsTranslating) {
+                                androidx.compose.material3.CircularProgressIndicator(
+                                    color = accent,
+                                    strokeWidth = 1.8.dp,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.Translate,
+                                    contentDescription = "Translate lyrics",
+                                    tint = if (mlTranslationEnabled) accent else Color.White.copy(alpha = 0.85f),
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                            Text(
+                                text = if (mlTranslationEnabled) "Translate \u00B7 ${mlTranslationLang.uppercase(Locale.ROOT)}" else "Translate",
+                                color = if (mlTranslationEnabled) accent else Color.White,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Rounded.ArrowDropDown,
+                            contentDescription = "Choose translation language",
+                            tint = if (mlTranslationEnabled) accent else Color.White.copy(alpha = 0.72f),
+                            modifier = Modifier
+                                .size(15.dp)
+                                .clickable { showOfflineTranslationSheet = true }
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Color.White.copy(alpha = 0.08f))
+                            .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(999.dp))
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = statusLabel,
+                            color = if (engineState is KaraokeEngineState.AiReady) Color(0xFF38EF7D) else accent,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+
+            val activeSingTransBanner = mlTranslationError ?: mlTranslationStatus
+            if (mlTranslationEnabled && !activeSingTransBanner.isNullOrBlank()) {
+                Row(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(Color.White.copy(alpha = 0.08f))
-                        .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(999.dp))
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                        .fillMaxWidth()
+                        .padding(top = 6.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(
+                            if (mlTranslationError != null) Color(0xFFFF4757).copy(alpha = 0.16f)
+                            else accent.copy(alpha = 0.14f)
+                        )
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = statusLabel,
-                        color = if (engineState is KaraokeEngineState.AiReady) Color(0xFF38EF7D) else accent,
+                        text = activeSingTransBanner,
+                        color = if (mlTranslationError != null) Color(0xFFFFB8C0) else Color.White.copy(alpha = 0.88f),
                         fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
-                        maxLines = 1
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
+                    if (mlTranslationError != null) {
+                        Text(
+                            text = "Retry",
+                            color = accent,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .clickable {
+                                    lyrics?.let { vm.translateTrackLyrics(song.videoId.ifBlank { song.id }, it.lines) }
+                                }
+                                .padding(start = 8.dp)
+                        )
+                    }
                 }
             }
 
@@ -359,10 +502,10 @@ fun KiloSingModeScreen(vm: MainViewModel) {
                 if (loadedLyrics != null && loadedLyrics.lines.isNotEmpty()) {
                     val lines = loadedLyrics.lines
                     val listState = rememberLazyListState()
-                    val activeIdx = remember(lines, state.currentPosMs) {
+                    val activeIdx = remember(lines, posState.positionMs) {
                         var found = -1
                         for (i in lines.indices) {
-                            if (lines[i].startMs in 0..state.currentPosMs) found = i
+                            if (lines[i].startMs in 0..posState.positionMs) found = i
                         }
                         found
                     }
@@ -382,13 +525,9 @@ fun KiloSingModeScreen(vm: MainViewModel) {
                             val isActive = index == activeIdx
                             val activeSize = state.singLyricSizeSp.sp
                             val inactiveSize = (state.singLyricSizeSp - 7).coerceAtLeast(14).sp
-                            Text(
-                                text = line.content,
-                                color = if (isActive) Color.White else Color(0xFF94A3B8).copy(alpha = 0.78f),
-                                fontSize = if (isActive) activeSize else inactiveSize,
-                                fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.Medium,
-                                lineHeight = if (isActive) (state.singLyricSizeSp + 7).sp else (state.singLyricSizeSp).sp,
-                                textAlign = TextAlign.Center,
+                            val romanizedText = if (romanizationEnabled) romanizedMap[index] else null
+                            val translatedText = if (mlTranslationEnabled) mlTranslatedMap[index] else null
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(12.dp))
@@ -396,8 +535,40 @@ fun KiloSingModeScreen(vm: MainViewModel) {
                                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         vm.seekToMs(line.startMs)
                                     }
-                                    .padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    text = line.content,
+                                    color = if (isActive) Color.White else Color(0xFF94A3B8).copy(alpha = 0.78f),
+                                    fontSize = if (isActive) activeSize else inactiveSize,
+                                    fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.Medium,
+                                    lineHeight = if (isActive) (state.singLyricSizeSp + 7).sp else (state.singLyricSizeSp).sp,
+                                    textAlign = TextAlign.Center
+                                )
+                                AnimatedVisibility(visible = !romanizedText.isNullOrBlank()) {
+                                    Text(
+                                        text = romanizedText.orEmpty(),
+                                        color = accent.copy(alpha = if (isActive) 0.88f else 0.55f),
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        lineHeight = 19.sp,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.padding(top = 3.dp)
+                                    )
+                                }
+                                AnimatedVisibility(visible = !translatedText.isNullOrBlank()) {
+                                    Text(
+                                        text = translatedText.orEmpty(),
+                                        color = Color.White.copy(alpha = if (isActive) 0.72f else 0.45f),
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        lineHeight = 19.sp,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.padding(top = 4.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 } else if (state.singWaveformRingEnabled) {
@@ -661,7 +832,7 @@ fun KiloSingModeScreen(vm: MainViewModel) {
             // 4. Bottom Transport Bar
             Column(modifier = Modifier.fillMaxWidth()) {
                 Slider(
-                    value = if (isSeeking) seekProgress else state.progress,
+                    value = if (isSeeking) seekProgress else posState.progress,
                     onValueChange = {
                         seekProgress = it
                         isSeeking = true
@@ -684,13 +855,13 @@ fun KiloSingModeScreen(vm: MainViewModel) {
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = formatMillis(state.currentPosMs),
+                        text = formatMillis(posState.positionMs),
                         color = Color(0xFF94A3B8),
                         fontSize = 11.sp,
                         style = TextStyle(fontFeatureSettings = "tnum")
                     )
                     Text(
-                        text = "-${formatMillis((state.currentDurationMs - state.currentPosMs).coerceAtLeast(0L))}",
+                        text = "-${formatMillis((posState.durationMs.coerceAtLeast(state.currentDurationMs) - posState.positionMs).coerceAtLeast(0L))}",
                         color = Color(0xFF94A3B8),
                         fontSize = 11.sp,
                         style = TextStyle(fontFeatureSettings = "tnum")
@@ -803,6 +974,20 @@ fun KiloSingModeScreen(vm: MainViewModel) {
                     }
                 }
             }
+        }
+
+        if (showOfflineTranslationSheet) {
+            OfflineTranslationSheet(
+                selectedLanguage = mlTranslationLang,
+                downloadedLanguages = downloadedLangs,
+                downloadingLanguages = downloadingLangs,
+                accent = accent,
+                onSelectLanguage = { vm.setLyricsTranslationLanguage(it) },
+                onDownloadLanguage = { vm.downloadOfflineLanguage(it) },
+                onDeleteLanguage = { vm.deleteOfflineLanguage(it) },
+                onRefresh = { vm.refreshDownloadedLanguageModels() },
+                onDismiss = { showOfflineTranslationSheet = false }
+            )
         }
 
         if (showDownloadFolderDialog) {

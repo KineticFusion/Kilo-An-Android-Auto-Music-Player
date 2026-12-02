@@ -932,9 +932,13 @@ object PlayerHolder {
                     )
                     if (position >= 30_000L && qualifiedHistoryIds.add(id)) {
                         val playedItem = p.currentMediaItem
-                        bgPool.execute {
-                            PlayedSongHistory.record(id)
-                            SessionStore.record(playedItem)
+                        val isRecItem = id.startsWith("karaoke_rec_") ||
+                            playedItem?.mediaMetadata?.albumTitle?.toString().equals("Karaoke Recording", ignoreCase = true)
+                        if (!isRecItem) {
+                            bgPool.execute {
+                                PlayedSongHistory.record(id)
+                                SessionStore.record(playedItem)
+                            }
                         }
                     }
                 }

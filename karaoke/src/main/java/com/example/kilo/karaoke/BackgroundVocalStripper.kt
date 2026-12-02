@@ -40,6 +40,17 @@ object BackgroundVocalStripper {
         prioritySampleIndex = sampleIndex
     }
 
+    fun resetTrack(trackId: String) {
+        progressMap[trackId]?.value = VocalStripProgress(trackId = trackId)
+    }
+
+    suspend fun awaitActiveSeparations() {
+        val jobs = activeJobs.values.toList()
+        for (job in jobs) {
+            if (job.isActive) job.join()
+        }
+    }
+
     fun startOrContinueSeparation(
         trackId: String,
         modelId: String,

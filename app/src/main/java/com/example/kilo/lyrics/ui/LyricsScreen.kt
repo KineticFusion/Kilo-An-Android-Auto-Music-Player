@@ -2,6 +2,7 @@
 package com.example.kilo.lyrics.ui
 
 import android.graphics.BitmapFactory
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -11,10 +12,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.collectAsState
+import com.example.kilo.MainViewModel
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -100,7 +105,8 @@ fun LyricsScreen(
     initialPositionMs: Long,
     accent: Color,
     onSeek: (Long) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    vm: MainViewModel? = null
 ) {
     val context = LocalContext.current
     val player = remember(context) { PlayerHolder.get(context.applicationContext) }
@@ -114,11 +120,32 @@ fun LyricsScreen(
     var translatedLines by remember(song.id) { mutableStateOf<List<LyricsLine>?>(null) }
     var shareCardLines by remember(song.id) { mutableStateOf<List<String>?>(null) }
     var showSearchLyricsDialog by remember(song.id) { mutableStateOf(false) }
+    var showOfflineTranslationSheet by remember { mutableStateOf(false) }
     val lyricsEnabled = remember(song.id) { LyricsSettings.enabled(context) }
     val karaokeEnabled = remember(song.id) { LyricsSettings.karaoke(context) }
     val autoScrollEnabled = remember(song.id) { LyricsSettings.autoScroll(context) }
     val animatedHighlight = remember(song.id) { LyricsSettings.animatedHighlight(context) }
     val translationEnabled = remember(song.id) { LyricsSettings.translationEnabled(context) }
+    val mlTranslationEnabled by (vm?.isLyricsTranslationEnabled?.collectAsState()
+        ?: remember { mutableStateOf(false) })
+    val romanizationEnabled by (vm?.isRomanizationEnabled?.collectAsState()
+        ?: remember { mutableStateOf(true) })
+    val romanizedMap by (vm?.romanizedLyrics?.collectAsState()
+        ?: remember { mutableStateOf(emptyMap<Int, String>()) })
+    val mlTranslationLang by (vm?.lyricsTranslationLanguage?.collectAsState()
+        ?: remember { mutableStateOf("en") })
+    val mlTranslatedMap by (vm?.translatedLyrics?.collectAsState()
+        ?: remember { mutableStateOf(emptyMap<Int, String>()) })
+    val mlIsTranslating by (vm?.isTranslatingLyrics?.collectAsState()
+        ?: remember { mutableStateOf(false) })
+    val mlTranslationStatus by (vm?.translationStatus?.collectAsState()
+        ?: remember { mutableStateOf<String?>(null) })
+    val mlTranslationError by (vm?.translationError?.collectAsState()
+        ?: remember { mutableStateOf<String?>(null) })
+    val downloadedLangs by (vm?.downloadedLanguageModels?.collectAsState()
+        ?: remember { mutableStateOf(emptySet<String>()) })
+    val downloadingLangs by (vm?.downloadingLanguageModels?.collectAsState()
+        ?: remember { mutableStateOf(emptySet<String>()) })
     val synchronizer = remember { LyricsSynchronizer(50L) }
 
     LaunchedEffect(song.id, lyricsEnabled) {
@@ -136,6 +163,18 @@ fun LyricsScreen(
         translatedLines = if (translationEnabled && TranslationManager.isAvailable()) {
             runCatching { withContext(Dispatchers.IO) { TranslationManager.translatedLines(active, Locale.getDefault().language) } }.getOrNull()
         } else null
+    }
+    LaunchedEffect(lyrics, mlTranslationEnabled, mlTranslationLang, song.id) {
+        val active = lyrics ?: return@LaunchedEffect
+        if (vm != null && mlTranslationEnabled) {
+            vm.translateTrackLyrics(song.videoId.ifBlank { song.id }, active.lines)
+        }
+    }
+    LaunchedEffect(lyrics, romanizationEnabled, song.id) {
+        val active = lyrics ?: return@LaunchedEffect
+        if (vm != null && romanizationEnabled) {
+            vm.romanizeTrackLyrics(active.lines)
+        }
     }
     LaunchedEffect(song.id) {
         while (true) {
@@ -202,12 +241,80 @@ fun LyricsScreen(
                         Column(Modifier.weight(1f)) {
                             Text(if (karaokeEnabled) "KARAOKE LYRICS" else "LYRICS", color = accent, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.4.sp)
                             Text("${song.title} \u00B7 ${song.artist}", color = Color.White.copy(alpha = 0.72f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            if (translationEnabled && !TranslationManager.isAvailable()) {
-                                Text("Translation provider not configured", color = Color.White.copy(alpha = 0.48f), fontSize = 10.sp, maxLines = 1)
-                            }
                             if (karaokeEnabled && data.lines.getOrNull(currentIndex)?.words?.let { words -> words.isNotEmpty() && words.all { it.estimated } } == true) {
                                 Text("Karaoke timing is approximate for this track", color = Color.White.copy(alpha = 0.48f), fontSize = 10.sp, maxLines = 1)
                             }
+                        }
+                        if (vm != null) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(if (romanizationEnabled) accent.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.08f))
+                                    .border(
+                                        1.dp,
+                                        if (romanizationEnabled) accent.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.14f),
+                                        RoundedCornerShape(999.dp)
+                                    )
+                                    .clickable { vm.toggleRomanization() }
+                                    .padding(horizontal = 9.dp, vertical = 5.dp)
+                            ) {
+                                Text(
+                                    text = "ABC",
+                                    color = if (romanizationEnabled) accent else Color.White,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Spacer(Modifier.width(4.dp))
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(if (mlTranslationEnabled) accent.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.08f))
+                                    .border(
+                                        1.dp,
+                                        if (mlTranslationEnabled) accent.copy(alpha = 0.6f) else Color.White.copy(alpha = 0.16f),
+                                        RoundedCornerShape(999.dp)
+                                    )
+                                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.clickable { vm.toggleLyricsTranslation() },
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    if (mlIsTranslating) {
+                                        CircularProgressIndicator(
+                                            color = accent,
+                                            strokeWidth = 1.8.dp,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Translate,
+                                            contentDescription = "Translate lyrics",
+                                            tint = if (mlTranslationEnabled) accent else Color.White.copy(alpha = 0.85f),
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = if (mlTranslationEnabled) "Translate \u00B7 ${mlTranslationLang.uppercase(Locale.ROOT)}" else "Translate",
+                                        color = if (mlTranslationEnabled) accent else Color.White,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.Rounded.ArrowDropDown,
+                                    contentDescription = "Choose translation language",
+                                    tint = if (mlTranslationEnabled) accent else Color.White.copy(alpha = 0.72f),
+                                    modifier = Modifier
+                                        .size(16.dp)
+                                        .clickable { showOfflineTranslationSheet = true }
+                                )
+                            }
+                            Spacer(Modifier.width(4.dp))
                         }
                         IconButton(onClick = { showSearchLyricsDialog = true }) { Icon(Icons.Default.Search, contentDescription = "Search / Fix Lyrics", tint = Color.White) }
                         IconButton(onClick = {
@@ -225,6 +332,44 @@ fun LyricsScreen(
                                 Toast.makeText(context, if (saved != null) "Lyrics saved for offline use" else "Lyrics couldn’t be saved", Toast.LENGTH_SHORT).show()
                             }
                         }) { Icon(Icons.Default.Download, contentDescription = "Save lyrics offline", tint = Color.White) }
+                    }
+                    val activeBannerText = mlTranslationError ?: mlTranslationStatus
+                    if (vm != null && mlTranslationEnabled && !activeBannerText.isNullOrBlank()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 6.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    if (mlTranslationError != null) Color(0xFFFF4757).copy(alpha = 0.16f)
+                                    else accent.copy(alpha = 0.14f)
+                                )
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = activeBannerText,
+                                color = if (mlTranslationError != null) Color(0xFFFFB8C0) else Color.White.copy(alpha = 0.88f),
+                                fontSize = 11.sp,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (mlTranslationError != null) {
+                                Text(
+                                    text = "Retry",
+                                    color = accent,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier
+                                        .clickable {
+                                            vm.translateTrackLyrics(song.videoId.ifBlank { song.id }, data.lines)
+                                        }
+                                        .padding(start = 8.dp)
+                                )
+                            }
+                        }
                     }
                     Spacer(Modifier.height(4.dp))
                     LazyColumn(
@@ -264,10 +409,34 @@ fun LyricsScreen(
                                         }
                                     )
                                     .padding(horizontal = 16.dp, vertical = 8.dp)
-                            if (karaokeEnabled && active) {
-                                LyricsTheme(accent) { KaraokeLyricsView(line, position, lineModifier) }
-                            } else {
-                                LyricsTheme(accent) { LyricsView(line, active, onSeek, lineModifier) }
+                            val romanizedText = if (romanizationEnabled) romanizedMap[index] else null
+                            val translatedText = if (mlTranslationEnabled) mlTranslatedMap[index] else null
+                            Column(modifier = lineModifier) {
+                                if (karaokeEnabled && active) {
+                                    LyricsTheme(accent) { KaraokeLyricsView(line, position, Modifier.fillMaxWidth()) }
+                                } else {
+                                    LyricsTheme(accent) { LyricsView(line, active, onSeek, Modifier.fillMaxWidth()) }
+                                }
+                                AnimatedVisibility(visible = !romanizedText.isNullOrBlank()) {
+                                    Text(
+                                        text = romanizedText.orEmpty(),
+                                        color = accent.copy(alpha = if (active) 0.88f else 0.55f),
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        lineHeight = 19.sp,
+                                        modifier = Modifier.padding(top = 3.dp)
+                                    )
+                                }
+                                AnimatedVisibility(visible = !translatedText.isNullOrBlank()) {
+                                    Text(
+                                        text = translatedText.orEmpty(),
+                                        color = Color.White.copy(alpha = if (active) 0.72f else 0.45f),
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        lineHeight = 19.sp,
+                                        modifier = Modifier.padding(top = 4.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -304,6 +473,20 @@ fun LyricsScreen(
                 }
             }
         }
+    }
+
+    if (showOfflineTranslationSheet && vm != null) {
+        OfflineTranslationSheet(
+            selectedLanguage = mlTranslationLang,
+            downloadedLanguages = downloadedLangs,
+            downloadingLanguages = downloadingLangs,
+            accent = accent,
+            onSelectLanguage = { vm.setLyricsTranslationLanguage(it) },
+            onDownloadLanguage = { vm.downloadOfflineLanguage(it) },
+            onDeleteLanguage = { vm.deleteOfflineLanguage(it) },
+            onRefresh = { vm.refreshDownloadedLanguageModels() },
+            onDismiss = { showOfflineTranslationSheet = false }
+        )
     }
 
     shareCardLines?.let { initialLines ->

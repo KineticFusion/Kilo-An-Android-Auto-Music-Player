@@ -1,8 +1,19 @@
 package com.example.kilo.ui.theme
 
 import androidx.compose.animation.core.*
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 
 /**
@@ -134,3 +145,36 @@ val DarkKiloMotion = KiloMotion(isDark = true)
 
 /** Reduced motion variant for accessibility */
 val ReducedKiloMotion = KiloMotion(reduceMotion = true)
+
+/**
+ * GPU-only snappy press-scale feedback (PRD v4.0: 0.96f on press, spring stiffness = 750f).
+ * Uses non-consuming pointer observation so it works seamlessly alongside `.clickable`.
+ */
+fun Modifier.kiloPressScale(
+    enabled: Boolean = true,
+    pressedScale: Float = 0.96f
+): Modifier = composed {
+    if (!enabled) return@composed this
+    var pressed by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) pressedScale else 1f,
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = 750f),
+        label = "kiloPressScale"
+    )
+    this
+        .pointerInput(enabled) {
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false)
+                pressed = true
+                try {
+                    waitForUpOrCancellation()
+                } finally {
+                    pressed = false
+                }
+            }
+        }
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
+}

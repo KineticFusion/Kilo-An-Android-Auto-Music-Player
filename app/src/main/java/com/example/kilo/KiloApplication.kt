@@ -17,12 +17,12 @@ class KiloApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         appContext = applicationContext
-        PlaybackMainThreadMonitor.start()
-        PlaybackWarmupManager.initialize(this)
+        runCatching { PlaybackMainThreadMonitor.start() }
+        runCatching { PlaybackWarmupManager.initialize(this) }
 
         // Initialize Sing singleton early so it's ready for both UI and playback service
         CoroutineScope(Dispatchers.IO).launch {
-            Sing.getInstance(this@KiloApplication)
+            runCatching { Sing.getInstance(this@KiloApplication) }
         }
     }
 }
