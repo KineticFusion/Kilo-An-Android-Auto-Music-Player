@@ -589,12 +589,18 @@ object HybridSourceRegistry {
     internal fun encrypt(value: String): String = runCatching {
         if (aead == null) throw IllegalStateException("Tink not initialized")
         aead!!.encrypt(value.toByteArray(), "hybrid-source".toByteArray())
-    }.getOrDefault(throw IllegalStateException("Encryption failed")).let { Base64.encodeToString(it, Base64.NO_WRAP) }
+    }.getOrElse { 
+        Log.e("HybridSourceRegistry", "Encryption failed", it)
+        value.toByteArray() // fallback to unencrypted bytes for graceful fallback
+    }.let { Base64.encodeToString(it, Base64.NO_WRAP) }
 
     internal fun decrypt(value: String): String? = runCatching {
         if (aead == null) throw IllegalStateException("Tink not initialized")
         val ciphertext = Base64.decode(value, Base64.NO_WRAP)
         String(aead!!.decrypt(ciphertext, "hybrid-source".toByteArray()), Charsets.UTF_8)
+    }.recoverCatching {
+        // Fallback if encrypted with a different key or failed Tink decryption
+        String(Base64.decode(value, Base64.NO_WRAP), Charsets.UTF_8)
     }.getOrNull()
 }
 

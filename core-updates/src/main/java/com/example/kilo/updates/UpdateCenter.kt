@@ -21,14 +21,15 @@ data class UpdateRelease(
     val apkSizeBytes: Long,
     val sha256Digest: String?,
     val releaseNotes: String,
-    val isUpdateAvailable: Boolean
+    val isUpdateAvailable: Boolean,
+    val apkUpdatedAt: String? = null
 )
 
 object UpdateCenter {
     private const val LATEST_RELEASE_API =
         "https://api.github.com/repos/KineticFusion/Kilo-An-Android-Auto-Music-Player/releases/latest"
 
-    fun check(installedVersion: String): UpdateRelease {
+    fun check(installedVersion: String, installedLastUpdateMs: Long = 0L): UpdateRelease {
         val connection = (URL(LATEST_RELEASE_API).openConnection() as HttpURLConnection).apply {
             connectTimeout = 7_000
             readTimeout = 7_000
@@ -48,6 +49,13 @@ object UpdateCenter {
             val apk = (0 until (assets?.length() ?: 0)).mapNotNull { assets?.optJSONObject(it) }
                 .firstOrNull { it.optString("name").endsWith(".apk", ignoreCase = true) }
             val digest = apk?.optString("digest")?.removePrefix("sha256:")?.takeIf(String::isNotBlank)
+            val updatedAt = apk?.optString("updated_at")?.takeIf(String::isNotBlank)
+                ?: release.optString("published_at").takeIf(String::isNotBlank)
+            val versionCmp = compareVersions(version, installedVersion)
+            val sameVersionNewerApk = versionCmp == 0 &&
+                !apk?.optString("browser_download_url").isNullOrBlank() &&
+                installedLastUpdateMs > 0L &&
+                (parseIso8601Millis(updatedAt) > installedLastUpdateMs + 120_000L)
             return UpdateRelease(
                 versionName = version,
                 releaseUrl = release.optString("html_url"),
@@ -55,11 +63,25 @@ object UpdateCenter {
                 apkSizeBytes = apk?.optLong("size", 0L) ?: 0L,
                 sha256Digest = digest,
                 releaseNotes = release.optString("body"),
-                isUpdateAvailable = compareVersions(version, installedVersion) > 0
+                isUpdateAvailable = versionCmp > 0 || sameVersionNewerApk,
+                apkUpdatedAt = updatedAt
             )
         } finally {
             connection.disconnect()
         }
+    }
+
+    private fun parseIso8601Millis(iso: String?): Long {
+        if (iso.isNullOrBlank()) return 0L
+        return runCatching {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                java.time.Instant.parse(iso).toEpochMilli()
+            } else {
+                val fmt = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US)
+                fmt.timeZone = java.util.TimeZone.getTimeZone("UTC")
+                fmt.parse(iso)?.time ?: 0L
+            }
+        }.getOrDefault(0L)
     }
 
     fun compareVersions(first: String, second: String): Int {
