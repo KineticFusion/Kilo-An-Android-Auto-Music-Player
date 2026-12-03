@@ -310,14 +310,15 @@ fun SpotifyLoginDialog(
                                     databaseEnabled = true
                                     useWideViewPort = true
                                     loadWithOverviewMode = true
+                                    mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                                    javaScriptCanOpenWindowsAutomatically = true
+                                    setSupportMultipleWindows(false)
                                     // Disable algorithmic darkening (API 33+)
                                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                                         isAlgorithmicDarkeningAllowed = false
                                     }
-                                    // Fix 2: Dynamic Device-Adaptive User-Agent (NO hardcoded device)
-                                    val defaultUa = userAgentString
-                                    userAgentString = defaultUa
-                                        .replace("; wv", "")
+                                    // Fix 2: Desktop User-Agent to bypass Spotify's mobile block
+                                    userAgentString = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
                                         .replace(Regex("Version/\\d+\\.\\d+\\s*"), "")
                                 }
 

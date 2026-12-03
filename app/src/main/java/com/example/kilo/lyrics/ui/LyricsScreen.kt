@@ -12,6 +12,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.AlertDialog
@@ -224,6 +225,7 @@ fun LyricsScreen(
             val progress = if (duration > 0L) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
             BoxWithConstraints(modifier.fillMaxSize()) {
                 val wideLayout = maxWidth >= 700.dp
+                val compactPhone = maxWidth < 480.dp
                 AsyncImage(
                     model = song.coverUrl,
                     contentDescription = null,
@@ -237,15 +239,9 @@ fun LyricsScreen(
                     Modifier.widthIn(max = 1040.dp).fillMaxSize().align(Alignment.Center)
                         .padding(horizontal = if (wideLayout) 38.dp else 14.dp, vertical = 8.dp)
                 ) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(if (karaokeEnabled) "KARAOKE LYRICS" else "LYRICS", color = accent, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.4.sp)
-                            Text("${song.title} \u00B7 ${song.artist}", color = Color.White.copy(alpha = 0.72f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            if (karaokeEnabled && data.lines.getOrNull(currentIndex)?.words?.let { words -> words.isNotEmpty() && words.all { it.estimated } } == true) {
-                                Text("Karaoke timing is approximate for this track", color = Color.White.copy(alpha = 0.48f), fontSize = 10.sp, maxLines = 1)
-                            }
-                        }
-                        if (vm != null) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End) {
+                        Spacer(Modifier.weight(1f))
+                        if (vm != null && !compactPhone) {
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(999.dp))
@@ -316,22 +312,117 @@ fun LyricsScreen(
                             }
                             Spacer(Modifier.width(4.dp))
                         }
-                        IconButton(onClick = { showSearchLyricsDialog = true }) { Icon(Icons.Default.Search, contentDescription = "Search / Fix Lyrics", tint = Color.White) }
+                        IconButton(onClick = { showSearchLyricsDialog = true }, modifier = Modifier.size(if (compactPhone) 36.dp else 44.dp)) { Icon(Icons.Default.Search, contentDescription = "Search / Fix Lyrics", tint = Color.White) }
                         IconButton(onClick = {
-                            val currentIdx = currentIndex.coerceAtLeast(0)
-                            val picked = displayLines
-                                .subList(currentIdx, (currentIdx + 4).coerceAtMost(displayLines.size))
-                                .map { it.content.trim() }
-                                .filter { it.isNotBlank() }
-                                .take(4)
-                            if (picked.isNotEmpty()) shareCardLines = picked
-                        }) { Icon(Icons.Default.Share, contentDescription = "Share lyrics card", tint = Color.White) }
+                            val fullLyricsText = displayLines.joinToString("\n") { it.content.trim() }.trim()
+                            val trackLink = song.videoId.takeIf { it.isNotBlank() }
+                                ?.let { "\n\nhttps://music.youtube.com/watch?v=$it" }
+                                ?: ""
+                            val shareBody = buildString {
+                                append("${song.title} \u00B7 ${song.artist}\n\n")
+                                append(if (fullLyricsText.isNotBlank()) fullLyricsText else "Listen on Kilo")
+                                append(trackLink)
+                            }
+                            val sendIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(android.content.Intent.EXTRA_SUBJECT, "${song.title} \u00B7 Lyrics")
+                                putExtra(android.content.Intent.EXTRA_TEXT, shareBody)
+                            }
+                            runCatching {
+                                context.startActivity(android.content.Intent.createChooser(sendIntent, "Share Lyrics"))
+                            }
+                        }, modifier = Modifier.size(if (compactPhone) 36.dp else 44.dp)) { Icon(Icons.Default.Share, contentDescription = "Share lyrics", tint = Color.White) }
+                        var lyricsSaved by remember(song.id) { mutableStateOf(false) }
                         IconButton(onClick = {
                             scope.launch {
                                 val saved = runCatching { LyricsDownloader.saveForOffline(song) }.getOrNull()
+                                if (saved != null) lyricsSaved = true
                                 Toast.makeText(context, if (saved != null) "Lyrics saved for offline use" else "Lyrics couldn’t be saved", Toast.LENGTH_SHORT).show()
                             }
-                        }) { Icon(Icons.Default.Download, contentDescription = "Save lyrics offline", tint = Color.White) }
+                        }, modifier = Modifier.size(if (compactPhone) 36.dp else 44.dp)) {
+                            Icon(
+                                imageVector = if (lyricsSaved) Icons.Default.CheckCircle else Icons.Default.Download,
+                                contentDescription = if (lyricsSaved) "Lyrics saved offline" else "Save lyrics offline",
+                                tint = if (lyricsSaved) accent else Color.White
+                            )
+                        }
+                    }
+                    if (vm != null && compactPhone) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp, bottom = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(if (romanizationEnabled) accent.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.08f))
+                                    .border(
+                                        1.dp,
+                                        if (romanizationEnabled) accent.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.14f),
+                                        RoundedCornerShape(999.dp)
+                                    )
+                                    .clickable { vm.toggleRomanization() }
+                                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                            ) {
+                                Text(
+                                    text = "ABC \u00B7 English Script",
+                                    color = if (romanizationEnabled) accent else Color.White,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(if (mlTranslationEnabled) accent.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.08f))
+                                    .border(
+                                        1.dp,
+                                        if (mlTranslationEnabled) accent.copy(alpha = 0.6f) else Color.White.copy(alpha = 0.16f),
+                                        RoundedCornerShape(999.dp)
+                                    )
+                                    .padding(horizontal = 9.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.clickable { vm.toggleLyricsTranslation() },
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    if (mlIsTranslating) {
+                                        CircularProgressIndicator(
+                                            color = accent,
+                                            strokeWidth = 1.8.dp,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Translate,
+                                            contentDescription = "Translate lyrics",
+                                            tint = if (mlTranslationEnabled) accent else Color.White.copy(alpha = 0.85f),
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = if (mlTranslationEnabled) "Translate \u00B7 ${mlTranslationLang.uppercase(Locale.ROOT)}" else "Translate",
+                                        color = if (mlTranslationEnabled) accent else Color.White,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.Rounded.ArrowDropDown,
+                                    contentDescription = "Choose translation language",
+                                    tint = if (mlTranslationEnabled) accent else Color.White.copy(alpha = 0.72f),
+                                    modifier = Modifier
+                                        .size(16.dp)
+                                        .clickable { showOfflineTranslationSheet = true }
+                                )
+                            }
+                        }
                     }
                     val activeBannerText = mlTranslationError ?: mlTranslationStatus
                     if (vm != null && mlTranslationEnabled && !activeBannerText.isNullOrBlank()) {
@@ -438,36 +529,6 @@ fun LyricsScreen(
                                     )
                                 }
                             }
-                        }
-                    }
-                    Column(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
-                            .background(Color.Black.copy(alpha = 0.38f))
-                            .padding(horizontal = 14.dp, vertical = 6.dp)
-                    ) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(formatLyricsTime(seekPreview?.let { (it * duration).toLong() } ?: position), color = Color.White.copy(alpha = 0.70f), fontSize = 11.sp)
-                            Text(formatLyricsTime(duration), color = Color.White.copy(alpha = 0.70f), fontSize = 11.sp)
-                        }
-                        Slider(
-                            value = seekPreview ?: progress,
-                            onValueChange = { seekPreview = it },
-                            onValueChangeFinished = {
-                                seekPreview?.let { if (duration > 0L) onSeek((it * duration).toLong()) }
-                                seekPreview = null
-                            },
-                            colors = androidx.compose.material3.SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent)
-                        )
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = {
-                                MainThreadPlayerGateway.dispatch("phone", "lyrics_previous") { it.seekToPreviousMediaItem() }
-                            }) { Icon(Icons.Default.SkipPrevious, contentDescription = "Previous track", tint = Color.White) }
-                            IconButton(onClick = { if (player.isPlaying) MainThreadPlayerGateway.pause() else MainThreadPlayerGateway.play() }) {
-                                Icon(if (player.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = if (player.isPlaying) "Pause" else "Play", tint = accent)
-                            }
-                            IconButton(onClick = {
-                                MainThreadPlayerGateway.dispatch("phone", "lyrics_next") { it.seekToNextMediaItem() }
-                            }) { Icon(Icons.Default.SkipNext, contentDescription = "Next track", tint = Color.White) }
                         }
                     }
                 }

@@ -15,8 +15,8 @@ data class GitHubReleaseInfo(
 
 /** App-facing adapter for KILO's single-release update center. */
 object GitHubUpdateChecker {
-    fun check(installedVersion: String): GitHubReleaseInfo {
-        val release = UpdateCenter.check(installedVersion)
+    fun check(installedVersion: String, installedLastUpdateMs: Long = 0L): GitHubReleaseInfo {
+        val release = UpdateCenter.check(installedVersion, installedLastUpdateMs)
         return GitHubReleaseInfo(
             tagName = release.versionName,
             title = release.versionName,

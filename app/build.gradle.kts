@@ -19,8 +19,8 @@ android {
         applicationId = "com.example.kilo"
         minSdk = 24
         targetSdk = 37
-        versionCode = 363
-        versionName = "3.6.0"
+        versionCode = 365
+        versionName = "3.6.5"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndkVersion = "27.0.12077973"
@@ -167,6 +167,7 @@ implementation(libs.androidx.work.runtime.ktx)
 
         // Additional libraries needed for VYBE / ExoPlayer / Coil / Icons
         implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.5")
+        implementation("androidx.datastore:datastore-preferences:1.1.1")
         implementation("androidx.compose.material:material-icons-extended")
         implementation("androidx.webkit:webkit:1.14.0")
         implementation("androidx.browser:browser:1.7.0")

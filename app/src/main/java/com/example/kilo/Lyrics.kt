@@ -780,8 +780,8 @@ object LyricsRepository {
 }
 
 @Composable
-fun SyncedLyricsOverlay(song: SongItemClean, positionMs: Long, onSeek: (Long) -> Unit, accent: Color) {
-    com.example.kilo.lyrics.ui.FullscreenLyrics(song, positionMs, accent, onSeek)
+fun SyncedLyricsOverlay(song: SongItemClean, positionMs: Long, onSeek: (Long) -> Unit, accent: Color, vm: MainViewModel? = null) {
+    com.example.kilo.lyrics.ui.LyricsScreen(song, positionMs, accent, onSeek, vm = vm)
 }
 
 @Composable
