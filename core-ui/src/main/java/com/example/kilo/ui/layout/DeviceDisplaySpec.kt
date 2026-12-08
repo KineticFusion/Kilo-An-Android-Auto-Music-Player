@@ -91,42 +91,38 @@ object DeviceDisplayAnalyzer {
             else -> FoldState.UNKNOWN
         }
 
-        // Calibrate density so normal/large phones don't feel enlarged, folded 5.8" screens fit cleanly,
-        // unfolded foldables breathe with multi-column balance, and 10" tablets stay crisp.
+        // Keep normal/large phones crisp and phone-first without over-compressing into tablet widths,
+        // tighten narrow 5.8" cover screens gently, and preserve spacious layouts on foldables/tablets.
         val baseScale = when (formFactor) {
             DeviceFormFactor.COMPACT_FOLDED_PHONE -> {
-                // Target ~375-395dp effective width on narrow 5.8" cover screens
-                (shortDp.toFloat() / 388f).coerceIn(0.80f, 0.90f)
+                // Narrow 5.8" cover screens: gentle scale so 1-2 column phone UI never clips
+                if (shortDp < 340) 0.90f else 0.94f
             }
             DeviceFormFactor.STANDARD_PHONE -> {
-                // Target ~428dp effective width so standard phones (~360-395dp raw) aren't zoomed-in
-                (shortDp.toFloat() / 428f).coerceIn(0.82f, 0.91f)
+                // Normal phones: keep near-native phone density (slight trim only on very low-dp 360dp OEM screens)
+                if (shortDp < 370) 0.94f else 0.97f
             }
             DeviceFormFactor.LARGE_PHONE -> {
-                // 6.5"-6.9" phones: target ~446dp effective width so cards & headers feel crisp and roomy
-                (shortDp.toFloat() / 446f).coerceIn(0.83f, 0.92f)
+                // 6.5"-6.9" phones: crisp phone-first scale
+                if (shortDp < 400) 0.95f else 0.98f
             }
             DeviceFormFactor.UNFOLDED_FOLDABLE -> {
                 // Inner foldable screen: slight refinement so 3-column layouts sit comfortably
-                if (shortDp < 620) 0.92f else 0.95f
+                if (shortDp < 620) 0.96f else 0.98f
             }
             DeviceFormFactor.TABLET -> {
-                // 10"+ tablets: preserve spacious native scale, slightly tighten smaller 8.5"-9.5" slates
-                when {
-                    diagonalInches >= 11.5f || shortDp >= 840 -> 1.02f
-                    shortDp < 660 -> 0.94f
-                    else -> 0.98f
-                }
+                // 10"+ tablets: preserve spacious native scale
+                if (diagonalInches >= 11.5f || shortDp >= 840) 1.02f else 1.0f
             }
         }
 
         val compactAdjustment = if (userCompactDensity) 0.94f else 1.0f
-        val finalUiScale = (baseScale * compactAdjustment).coerceIn(0.76f, 1.05f)
+        val finalUiScale = (baseScale * compactAdjustment).coerceIn(0.84f, 1.05f)
         // Keep typography proportional without shrinking below comfortable readability
         val fontScaleMultiplier = when (formFactor) {
             DeviceFormFactor.COMPACT_FOLDED_PHONE -> 0.95f
-            DeviceFormFactor.STANDARD_PHONE, DeviceFormFactor.LARGE_PHONE -> 0.96f
-            DeviceFormFactor.UNFOLDED_FOLDABLE -> 0.98f
+            DeviceFormFactor.STANDARD_PHONE, DeviceFormFactor.LARGE_PHONE -> 0.98f
+            DeviceFormFactor.UNFOLDED_FOLDABLE -> 0.99f
             DeviceFormFactor.TABLET -> 1.0f
         }
 

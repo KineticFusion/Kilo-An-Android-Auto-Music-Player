@@ -3101,12 +3101,26 @@ fun FreshFriendlyHomeScreen(vm: MainViewModel) {
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
                         if (family == 3) Text("CURATED FOR YOU", color = accent, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.2.sp)
-                        Text(shelf.title, color = Color.White, fontSize = if (family == 3) 21.sp else 18.sp, fontWeight = FontWeight.ExtraBold)
+                        Text(
+                            shelf.title,
+                            color = Color.White,
+                            fontSize = if (family == 3) 21.sp else 18.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
-                    Text("Play", color = accent, fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.clickable { visibleSongs.firstOrNull()?.let { vm.playSongFromShelf(it, visibleSongs) } }.padding(6.dp))
+                    Text(
+                        "Play",
+                        color = accent,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.clickable { visibleSongs.firstOrNull()?.let { vm.playSongFromShelf(it, visibleSongs) } }.padding(6.dp)
+                    )
                 }
             }
             if (family == 4 || shelf.isList || skin.ordinal == 7 || skin.ordinal == 10 || skin.ordinal == 12) {
@@ -3622,22 +3636,29 @@ private fun LegacyFreshFriendlyHomeScreen(vm: MainViewModel) {
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
                         BitchordWaveLogo(modifier = Modifier.size(34.dp))
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "VYBE STUDIO",
                                 color = accent,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                letterSpacing = 2.2.sp
+                                letterSpacing = 2.2.sp,
+                                maxLines = 1
                             )
                             if (state.uiCustomizations["showGreeting"] != false) {
                                 Text(
                                     text = "Hey, ${state.displayName.ifBlank { "Listener" }}",
                                     color = Color.White,
-                                    fontSize = 26.sp,
-                                    fontWeight = FontWeight.ExtraBold
+                                    fontSize = 24.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -7588,20 +7609,27 @@ private fun YouScreen(vm: MainViewModel) {
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
-                        Text("WEEKLY RECAP", color = accent, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.4.sp)
-                        Text("Quick Listening Snapshot", color = skin.foreground, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                        Text("WEEKLY RECAP", color = accent, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.4.sp, maxLines = 1)
+                        Text(
+                            "Quick Listening Snapshot",
+                            color = skin.foreground,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                     Button(
                         onClick = { vm.playWeeklyTopMix() },
                         enabled = state.weeklyTopMixSongs.isNotEmpty(),
                         shape = RoundedCornerShape(999.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color.Black),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
                     ) {
                         Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("Play Top Mix", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text("Play Top Mix", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                     }
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -13692,12 +13720,20 @@ fun LibraryScreen(vm: MainViewModel) {
             containerColor = Color(0xFF141824),
             title = {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Needs a Look (${state.spotifyNeedsLookItems.size})", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                    Text(
+                        "Needs a Look (${state.spotifyNeedsLookItems.size})",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp)
+                    )
                     TextButton(onClick = {
                         vm.autoAcceptAllSpotifyNeedsLook()
                         showNeedsLookDialog = false
                     }) {
-                        Text("Auto-Accept All", color = accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text("Auto-Accept All", color = accent, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                     }
                 }
             },

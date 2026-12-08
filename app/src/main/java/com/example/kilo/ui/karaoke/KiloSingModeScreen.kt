@@ -28,6 +28,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -262,7 +264,7 @@ fun KiloSingModeScreen(vm: MainViewModel) {
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                .padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 136.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             // 1. Compact Header + Frosted Status Pill
@@ -303,74 +305,6 @@ fun KiloSingModeScreen(vm: MainViewModel) {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(if (romanizationEnabled) accent.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.08f))
-                            .border(
-                                1.dp,
-                                if (romanizationEnabled) accent.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.14f),
-                                RoundedCornerShape(999.dp)
-                            )
-                            .clickable { vm.toggleRomanization() }
-                            .padding(horizontal = 8.dp, vertical = 5.dp)
-                    ) {
-                        Text(
-                            text = "ABC",
-                            color = if (romanizationEnabled) accent else Color.White,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(if (mlTranslationEnabled) accent.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.08f))
-                            .border(
-                                1.dp,
-                                if (mlTranslationEnabled) accent.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.14f),
-                                RoundedCornerShape(999.dp)
-                            )
-                            .padding(horizontal = 8.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.clickable { vm.toggleLyricsTranslation() },
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            if (mlIsTranslating) {
-                                androidx.compose.material3.CircularProgressIndicator(
-                                    color = accent,
-                                    strokeWidth = 1.8.dp,
-                                    modifier = Modifier.size(12.dp)
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Rounded.Translate,
-                                    contentDescription = "Translate lyrics",
-                                    tint = if (mlTranslationEnabled) accent else Color.White.copy(alpha = 0.85f),
-                                    modifier = Modifier.size(14.dp)
-                                )
-                            }
-                            Text(
-                                text = if (mlTranslationEnabled) "Translate \u00B7 ${mlTranslationLang.uppercase(Locale.ROOT)}" else "Translate",
-                                color = if (mlTranslationEnabled) accent else Color.White,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                        Icon(
-                            imageVector = Icons.Rounded.ArrowDropDown,
-                            contentDescription = "Choose translation language",
-                            tint = if (mlTranslationEnabled) accent else Color.White.copy(alpha = 0.72f),
-                            modifier = Modifier
-                                .size(15.dp)
-                                .clickable { showOfflineTranslationSheet = true }
-                        )
-                    }
-
                     val canCancelStripping = !waitingForOtherSong.isNullOrBlank() ||
                         engineState is KaraokeEngineState.DownloadingModel ||
                         engineState is KaraokeEngineState.AiSeparating ||
@@ -392,8 +326,9 @@ fun KiloSingModeScreen(vm: MainViewModel) {
                             fontWeight = FontWeight.SemiBold,
                             style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
                             maxLines = 1,
+                            softWrap = false,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.widthIn(max = 150.dp)
+                            modifier = Modifier.widthIn(max = 135.dp)
                         )
                         if (canCancelStripping) {
                             Box(
@@ -407,7 +342,9 @@ fun KiloSingModeScreen(vm: MainViewModel) {
                                     text = "Cancel",
                                     color = Color(0xFFFF8A80),
                                     fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                         }
@@ -703,30 +640,59 @@ fun KiloSingModeScreen(vm: MainViewModel) {
                     .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(18.dp))
                     .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { mixerExpanded = !mixerExpanded },
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { mixerExpanded = !mixerExpanded },
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
                             text = "Sing Mixer",
                             color = Color.White,
                             fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.weight(1f)
                         )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "Vocals ${(vocalLevel * 100).toInt()}% \u00B7 Backing ${(backingLevel * 100).toInt()}%",
+                                color = Color(0xFF94A3B8),
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                softWrap = false,
+                                style = TextStyle(fontFeatureSettings = "tnum")
+                            )
+                            Icon(
+                                imageVector = if (mixerExpanded) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowUp,
+                                contentDescription = if (mixerExpanded) "Collapse mixer" else "Expand mixer",
+                                tint = Color.White.copy(alpha = 0.8f),
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                    @OptIn(ExperimentalLayoutApi::class)
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         Row(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(999.dp))
                                 .background(accent.copy(alpha = 0.16f))
                                 .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
                                 .clickable { showModelSheet = true }
-                                .padding(horizontal = 9.dp, vertical = 3.dp),
+                                .padding(horizontal = 9.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
@@ -736,118 +702,108 @@ fun KiloSingModeScreen(vm: MainViewModel) {
                                 tint = accent,
                                 modifier = Modifier.size(12.dp)
                             )
-                        Text(
-                            text = selectedEngine.title.substringBefore(" ("),
-                            color = accent,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1
+                            Text(
+                                text = selectedEngine.title.substringBefore(" ("),
+                                color = accent,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(Color.White.copy(alpha = 0.08f))
+                                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(999.dp))
+                                .clickable { vm.reseparateCurrentSongVocals() }
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = "Re-strip Vocals",
+                                tint = Color.White.copy(alpha = 0.85f),
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                text = "Re-strip",
+                                color = Color.White.copy(alpha = 0.85f),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(Color.White.copy(alpha = 0.08f))
+                                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(999.dp))
+                                .clickable {
+                                    vm.refreshKaraokeRecordings()
+                                    showRecordingsSheet = true
+                                }
+                                .padding(horizontal = 9.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.LibraryMusic,
+                                contentDescription = "Saved Recordings",
+                                tint = Color.White.copy(alpha = 0.85f),
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                text = "Takes",
+                                color = Color.White.copy(alpha = 0.85f),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                        val karaokePillBg by androidx.compose.animation.animateColorAsState(
+                            targetValue = if (isKaraokeEnabled) accent.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.08f),
+                            animationSpec = tween(200),
+                            label = "karaokePillBg"
                         )
-                    }
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(Color.White.copy(alpha = 0.08f))
-                            .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(999.dp))
-                            .clickable { vm.reseparateCurrentSongVocals() }
-                            .padding(horizontal = 8.dp, vertical = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Refresh,
-                            contentDescription = "Re-strip Vocals",
-                            tint = Color.White.copy(alpha = 0.85f),
-                            modifier = Modifier.size(12.dp)
+                        val karaokePillBorder by androidx.compose.animation.animateColorAsState(
+                            targetValue = if (isKaraokeEnabled) accent.copy(alpha = 0.70f) else Color.White.copy(alpha = 0.16f),
+                            animationSpec = tween(200),
+                            label = "karaokePillBorder"
                         )
-                        Text(
-                            text = "Re-strip",
-                            color = Color.White.copy(alpha = 0.85f),
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1
+                        val karaokePillText by androidx.compose.animation.animateColorAsState(
+                            targetValue = if (isKaraokeEnabled) accent else Color(0xFF94A3B8),
+                            animationSpec = tween(200),
+                            label = "karaokePillText"
                         )
-                    }
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(Color.White.copy(alpha = 0.08f))
-                            .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(999.dp))
-                            .clickable {
-                                vm.refreshKaraokeRecordings()
-                                showRecordingsSheet = true
-                            }
-                            .padding(horizontal = 9.dp, vertical = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.LibraryMusic,
-                            contentDescription = "Saved Recordings",
-                            tint = Color.White.copy(alpha = 0.85f),
-                            modifier = Modifier.size(12.dp)
-                        )
-                        Text(
-                            text = "Takes",
-                            color = Color.White.copy(alpha = 0.85f),
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1
-                        )
-                    }
-                    val karaokePillBg by androidx.compose.animation.animateColorAsState(
-                        targetValue = if (isKaraokeEnabled) accent.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.08f),
-                        animationSpec = tween(200),
-                        label = "karaokePillBg"
-                    )
-                    val karaokePillBorder by androidx.compose.animation.animateColorAsState(
-                        targetValue = if (isKaraokeEnabled) accent.copy(alpha = 0.70f) else Color.White.copy(alpha = 0.16f),
-                        animationSpec = tween(200),
-                        label = "karaokePillBorder"
-                    )
-                    val karaokePillText by androidx.compose.animation.animateColorAsState(
-                        targetValue = if (isKaraokeEnabled) accent else Color(0xFF94A3B8),
-                        animationSpec = tween(200),
-                        label = "karaokePillText"
-                    )
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(karaokePillBg)
-                            .border(1.dp, karaokePillBorder, RoundedCornerShape(999.dp))
-                            .clickable { vm.toggleKaraoke() }
-                            .padding(horizontal = 10.dp, vertical = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (isKaraokeEnabled) Icons.Default.Mic else Icons.Default.MicOff,
-                            contentDescription = "Toggle Karaoke",
-                            tint = karaokePillText,
-                            modifier = Modifier.size(12.dp)
-                        )
-                        Text(
-                            text = if (isKaraokeEnabled) "Karaoke \u00B7 ON" else "Karaoke \u00B7 OFF",
-                            color = karaokePillText,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1
-                        )
-                    }
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            text = "Vocals ${(vocalLevel * 100).toInt()}% \u00B7 Backing ${(backingLevel * 100).toInt()}%",
-                            color = Color(0xFF94A3B8),
-                            fontSize = 11.sp,
-                            style = TextStyle(fontFeatureSettings = "tnum")
-                        )
-                        Icon(
-                            imageVector = if (mixerExpanded) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowUp,
-                            contentDescription = if (mixerExpanded) "Collapse mixer" else "Expand mixer",
-                            tint = Color.White.copy(alpha = 0.8f),
-                            modifier = Modifier.size(20.dp)
-                        )
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(karaokePillBg)
+                                .border(1.dp, karaokePillBorder, RoundedCornerShape(999.dp))
+                                .clickable { vm.toggleKaraoke() }
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (isKaraokeEnabled) Icons.Default.Mic else Icons.Default.MicOff,
+                                contentDescription = "Toggle Karaoke",
+                                tint = karaokePillText,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                text = if (isKaraokeEnabled) "Karaoke \u00B7 ON" else "Karaoke \u00B7 OFF",
+                                color = karaokePillText,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
                 }
 

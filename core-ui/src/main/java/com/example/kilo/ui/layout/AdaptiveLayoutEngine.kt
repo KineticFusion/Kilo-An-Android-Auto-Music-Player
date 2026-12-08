@@ -48,7 +48,11 @@ object AdaptiveLayoutEngine {
                 maxContentWidthDp = maxWidth,
                 minimumCardWidthDp = if (columns >= 4) 200 else 156,
                 usePersistentPanels = deviceClass in setOf(DeviceClass.LANDSCAPE_TABLET, DeviceClass.DESKTOP_MODE),
-                useCompactHeaders = deviceClass == DeviceClass.COMPACT_PHONE || window.heightDp < 700
+                useCompactHeaders = deviceClass in setOf(
+                    DeviceClass.COMPACT_PHONE,
+                    DeviceClass.STANDARD_PHONE,
+                    DeviceClass.FOLDABLE_FOLDED
+                ) || window.heightDp < 700
             )
         )
     }
