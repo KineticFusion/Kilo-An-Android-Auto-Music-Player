@@ -5,7 +5,7 @@ object AdaptiveLayoutEngine {
         val width = window.widthDp
         val deviceClass = when {
             window.foldState == FoldState.FOLDED -> DeviceClass.FOLDABLE_FOLDED
-            window.foldState == FoldState.FLAT && width >= 840 -> DeviceClass.FOLDABLE_EXPANDED
+            window.foldState == FoldState.FLAT && width >= 560 -> DeviceClass.FOLDABLE_EXPANDED
             width >= 1200 && window.orientation == WindowOrientation.LANDSCAPE -> DeviceClass.DESKTOP_MODE
             width >= 840 && window.orientation == WindowOrientation.LANDSCAPE -> DeviceClass.LANDSCAPE_TABLET
             width >= 840 -> DeviceClass.TABLET
@@ -17,18 +17,19 @@ object AdaptiveLayoutEngine {
         val columns = when (deviceClass) {
             DeviceClass.COMPACT_PHONE -> 1
             DeviceClass.STANDARD_PHONE -> 2
-            DeviceClass.LARGE_PHONE, DeviceClass.FOLDABLE_FOLDED -> 2
+            DeviceClass.FOLDABLE_FOLDED -> if (width < 340) 1 else 2
+            DeviceClass.LARGE_PHONE -> 2
             DeviceClass.FOLDABLE_EXPANDED, DeviceClass.TABLET -> 3
             DeviceClass.LANDSCAPE_TABLET -> 4
             DeviceClass.DESKTOP_MODE -> 5
             DeviceClass.ANDROID_AUTO -> 1
         }
         val horizontalPadding = when (deviceClass) {
-            DeviceClass.COMPACT_PHONE -> 12
-            DeviceClass.STANDARD_PHONE -> 16
-            DeviceClass.LARGE_PHONE, DeviceClass.FOLDABLE_FOLDED -> 20
-            DeviceClass.FOLDABLE_EXPANDED, DeviceClass.TABLET -> 28
-            DeviceClass.LANDSCAPE_TABLET -> 36
+            DeviceClass.COMPACT_PHONE, DeviceClass.FOLDABLE_FOLDED -> 12
+            DeviceClass.STANDARD_PHONE -> 14
+            DeviceClass.LARGE_PHONE -> 18
+            DeviceClass.FOLDABLE_EXPANDED, DeviceClass.TABLET -> 26
+            DeviceClass.LANDSCAPE_TABLET -> 34
             DeviceClass.DESKTOP_MODE -> 48
             DeviceClass.ANDROID_AUTO -> 16
         }

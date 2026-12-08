@@ -44,6 +44,27 @@ object BackgroundVocalStripper {
         progressMap[trackId]?.value = VocalStripProgress(trackId = trackId)
     }
 
+    fun cancelTrack(trackId: String) {
+        val prefix = "${trackId}_"
+        activeJobs.entries.toList().forEach { (key, job) ->
+            if (key.startsWith(prefix) || key == trackId) {
+                job.cancel()
+                activeJobs.remove(key)
+            }
+        }
+        progressMap[trackId]?.value = VocalStripProgress(trackId = trackId)
+    }
+
+    fun cancelAll() {
+        activeJobs.entries.toList().forEach { (key, job) ->
+            job.cancel()
+            activeJobs.remove(key)
+        }
+        progressMap.keys.toList().forEach { trackId ->
+            progressMap[trackId]?.value = VocalStripProgress(trackId = trackId)
+        }
+    }
+
     suspend fun awaitActiveSeparations() {
         val jobs = activeJobs.values.toList()
         for (job in jobs) {
@@ -107,6 +128,9 @@ object BackgroundVocalStripper {
                 } else {
                     flow.value = flow.value.copy(isRunning = false)
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                flow.value = VocalStripProgress(trackId = trackId)
+                throw e
             } catch (e: Exception) {
                 Log.w(TAG, "Background vocal stripping failed for track $trackId", e)
                 flow.value = flow.value.copy(isRunning = false)

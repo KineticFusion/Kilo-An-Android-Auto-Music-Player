@@ -28,6 +28,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -122,6 +123,8 @@ fun KiloSingModeScreen(vm: MainViewModel) {
     val isRecording by vm.isKaraokeRecording.collectAsState()
     val recordingDurationMs by vm.karaokeRecordingDurationMs.collectAsState()
     val recordings by vm.karaokeRecordings.collectAsState()
+    val pendingEnhanceUri by vm.pendingEnhanceRecordingUri.collectAsState()
+    val enhanceState by vm.recordingEnhanceState.collectAsState()
     val vocalLevel by vm.singVocalLevel.collectAsState()
     val backingLevel by vm.singBackingLevel.collectAsState()
     val pitchSemitones by vm.singPitchSemitones.collectAsState()
@@ -368,12 +371,19 @@ fun KiloSingModeScreen(vm: MainViewModel) {
                         )
                     }
 
-                    Box(
+                    val canCancelStripping = !waitingForOtherSong.isNullOrBlank() ||
+                        engineState is KaraokeEngineState.DownloadingModel ||
+                        engineState is KaraokeEngineState.AiSeparating ||
+                        stripProgress.isRunning ||
+                        separationProgress.isSeparating
+                    Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(999.dp))
                             .background(Color.White.copy(alpha = 0.08f))
                             .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(999.dp))
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
                             text = statusLabel,
@@ -381,8 +391,26 @@ fun KiloSingModeScreen(vm: MainViewModel) {
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
-                            maxLines = 1
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 150.dp)
                         )
+                        if (canCancelStripping) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(Color(0xFFFF5252).copy(alpha = 0.22f))
+                                    .clickable { vm.cancelVocalStripping() }
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = "Cancel",
+                                    color = Color(0xFFFF8A80),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -519,13 +547,38 @@ fun KiloSingModeScreen(vm: MainViewModel) {
                             fontWeight = FontWeight.Medium,
                             style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
                         )
-                        Text(
-                            text = etaText,
-                            color = accent,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = etaText,
+                                color = accent,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
+                            )
+                            if (stripProgress.isRunning || separationProgress.isSeparating ||
+                                engineState is KaraokeEngineState.DownloadingModel ||
+                                (animatedProgress < 0.99f && !stripProgress.isComplete)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(Color(0xFFFF5252).copy(alpha = 0.2f))
+                                        .border(1.dp, Color(0xFFFF8A80).copy(alpha = 0.45f), RoundedCornerShape(999.dp))
+                                        .clickable { vm.cancelVocalStripping() }
+                                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = "Cancel",
+                                        color = Color(0xFFFF8A80),
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
                     }
                     LinearProgressIndicator(
                         progress = { animatedProgress },
@@ -1036,6 +1089,89 @@ fun KiloSingModeScreen(vm: MainViewModel) {
                 onDeleteLanguage = { vm.deleteOfflineLanguage(it) },
                 onRefresh = { vm.refreshDownloadedLanguageModels() },
                 onDismiss = { showOfflineTranslationSheet = false }
+            )
+        }
+
+        pendingEnhanceUri?.let { savedUri ->
+            val modelInstalled = remember(savedUri) { vm.isAiEnhanceModelReady() }
+            AlertDialog(
+                onDismissRequest = { vm.dismissEnhanceRecordingPrompt() },
+                containerColor = Color(0xFF141720),
+                titleContentColor = Color.White,
+                textContentColor = Color(0xFFCBD5E1),
+                title = {
+                    Text(
+                        text = "Improve Sound Quality?",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 18.sp
+                    )
+                },
+                text = {
+                    Text(
+                        text = if (modelInstalled) {
+                            "Do you wish to improve the sound quality of the song? Kilo will upscale your recording locally using Spleeter 2-Stems FP16 ONNX."
+                        } else {
+                            "Do you wish to improve the sound quality of the song? Choosing Yes will install the local Spleeter 2-Stems FP16 ONNX AI model and directly upscale your audio."
+                        },
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = { vm.enhanceSavedRecording(savedUri) }) {
+                        Text("Yes", color = accent, fontWeight = FontWeight.Bold)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { vm.dismissEnhanceRecordingPrompt() }) {
+                        Text("No", color = Color(0xFF94A3B8))
+                    }
+                }
+            )
+        }
+
+        val activeEnhance = enhanceState
+        if (activeEnhance !is com.example.kilo.MainViewModel.RecordingEnhanceState.Idle) {
+            val (dialogTitle, dialogDesc, pct) = when (activeEnhance) {
+                is com.example.kilo.MainViewModel.RecordingEnhanceState.DownloadingModel -> Triple(
+                    "Installing Local AI Model",
+                    "Downloading Spleeter 2-Stems FP16 ONNX (${activeEnhance.percent}%)...",
+                    activeEnhance.percent / 100f
+                )
+                is com.example.kilo.MainViewModel.RecordingEnhanceState.Upscaling -> Triple(
+                    "Upscaling Recording Quality",
+                    "Isolating & mastering vocal + backing stems with Spleeter 2-Stems FP16 ONNX (${activeEnhance.percent}%)...",
+                    activeEnhance.percent / 100f
+                )
+                else -> Triple("", "", 0f)
+            }
+            AlertDialog(
+                onDismissRequest = {},
+                containerColor = Color(0xFF141720),
+                titleContentColor = Color.White,
+                textContentColor = Color(0xFFCBD5E1),
+                title = {
+                    Text(
+                        text = dialogTitle,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 17.sp
+                    )
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(text = dialogDesc, fontSize = 13.sp, lineHeight = 19.sp)
+                        LinearProgressIndicator(
+                            progress = { pct.coerceIn(0f, 1f) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(999.dp)),
+                            color = accent,
+                            trackColor = Color.White.copy(alpha = 0.14f)
+                        )
+                    }
+                },
+                confirmButton = {}
             )
         }
 

@@ -288,8 +288,10 @@ import com.example.kilo.ui.theme.KiloNextGenTheme
 import com.example.kilo.ui.theme.kiloPressScale
 import com.example.kilo.lyrics.ui.OfflineTranslationSheet
 import com.example.kilo.ui.theme.frostedGlass
+import androidx.compose.ui.unit.Density
 import com.example.kilo.ui.layout.AdaptiveLayoutManager
 import com.example.kilo.ui.layout.AdaptiveLayoutEngine
+import com.example.kilo.ui.layout.DeviceDisplayAnalyzer
 import com.example.kilo.ui.layout.FoldState
 import com.example.kilo.ui.layout.LocalAdaptiveLayoutProfile
 import com.example.kilo.ui.layout.WindowOrientation
@@ -2147,14 +2149,52 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun KiloAppTheme(vm: MainViewModel, content: @Composable () -> Unit) {
     val state by vm.state.collectAsState()
+    val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val baseDensity = LocalDensity.current
+    val displaySpec = remember(
+        configuration.screenWidthDp,
+        configuration.screenHeightDp,
+        configuration.smallestScreenWidthDp,
+        configuration.orientation,
+        state.themeCompactDensity
+    ) {
+        DeviceDisplayAnalyzer.analyze(
+            displayMetrics = context.resources.displayMetrics,
+            configuration = configuration,
+            userCompactDensity = state.themeCompactDensity
+        )
+    }
+    val calibratedDensity = remember(baseDensity.density, baseDensity.fontScale, displaySpec.uiScale, displaySpec.fontScaleMultiplier) {
+        Density(
+            density = (baseDensity.density * displaySpec.uiScale).coerceAtLeast(0.75f),
+            fontScale = (baseDensity.fontScale * displaySpec.fontScaleMultiplier).coerceAtLeast(0.75f)
+        )
+    }
     // Kilo Next-Gen UI (Phase 3): frosted-glass + WCAG-AA + artwork-reactive; MainViewModel stays connected.
-    KiloNextGenTheme(
-        accent = state.activeSkin.highlight,
-        background = state.activeSkin.canvasBottom,
-        surface = primaryPanelColor(state.activeSkin),
-        reduceDynamicBlur = !state.activeSkin.glassStyle,
-        content = content
-    )
+    CompositionLocalProvider(LocalDensity provides calibratedDensity) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val rootWindow = WindowSizeResolver.resolve(
+                widthDp = maxWidth.value.toInt(),
+                heightDp = maxHeight.value.toInt(),
+                density = calibratedDensity.density,
+                foldState = displaySpec.foldState,
+                orientation = if (configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
+                    WindowOrientation.LANDSCAPE
+                } else WindowOrientation.PORTRAIT
+            )
+            val rootAdaptiveProfile = AdaptiveLayoutEngine.profile(rootWindow)
+            CompositionLocalProvider(LocalAdaptiveLayoutProfile provides rootAdaptiveProfile) {
+                KiloNextGenTheme(
+                    accent = state.activeSkin.highlight,
+                    background = state.activeSkin.canvasBottom,
+                    surface = primaryPanelColor(state.activeSkin),
+                    reduceDynamicBlur = !state.activeSkin.glassStyle,
+                    content = content
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -2623,13 +2663,27 @@ fun VybeMainScaffold(vm: MainViewModel) {
                 .background(backdropBrush)
         ) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
+                val context = LocalContext.current
                 val configuration = LocalConfiguration.current
                 val density = LocalDensity.current.density
+                val displaySpec = remember(
+                    configuration.screenWidthDp,
+                    configuration.screenHeightDp,
+                    configuration.smallestScreenWidthDp,
+                    configuration.orientation,
+                    state.themeCompactDensity
+                ) {
+                    DeviceDisplayAnalyzer.analyze(
+                        displayMetrics = context.resources.displayMetrics,
+                        configuration = configuration,
+                        userCompactDensity = state.themeCompactDensity
+                    )
+                }
                 val window = WindowSizeResolver.resolve(
                     widthDp = maxWidth.value.toInt(),
                     heightDp = maxHeight.value.toInt(),
                     density = density,
-                    foldState = FoldState.UNKNOWN,
+                    foldState = displaySpec.foldState,
                     orientation = if (configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
                         WindowOrientation.LANDSCAPE
                     } else WindowOrientation.PORTRAIT
@@ -5066,18 +5120,42 @@ fun BitchordFullScreenPlayer(
                                 style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
                                 maxLines = 1
                             )
-                            Text(
-                                text = when {
-                                    topFrac >= 0.99f -> if (isKaraokeEnabled) "Karaoke ON" else "Karaoke OFF"
-                                    topEta > 0 -> "~${topEta}s"
-                                    else -> if (isKaraokeEnabled) "Karaoke ON" else "Karaoke OFF"
-                                },
-                                color = if (isKaraokeEnabled) playerAccent else skin.foreground.copy(alpha = 0.65f),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
-                                maxLines = 1
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = when {
+                                        topFrac >= 0.99f -> if (isKaraokeEnabled) "Karaoke ON" else "Karaoke OFF"
+                                        topEta > 0 -> "~${topEta}s"
+                                        else -> if (isKaraokeEnabled) "Karaoke ON" else "Karaoke OFF"
+                                    },
+                                    color = if (isKaraokeEnabled) playerAccent else skin.foreground.copy(alpha = 0.65f),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
+                                    maxLines = 1
+                                )
+                                if (topFrac < 0.99f || singSeparationProgress.isSeparating ||
+                                    singEngineState is KaraokeEngineState.DownloadingModel
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(Color(0xFFFF5252).copy(alpha = 0.22f))
+                                            .border(1.dp, Color(0xFFFF8A80).copy(alpha = 0.45f), RoundedCornerShape(999.dp))
+                                            .clickable { vm.cancelVocalStripping() }
+                                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                                    ) {
+                                        Text(
+                                            text = "Cancel",
+                                            color = Color(0xFFFF8A80),
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
                         }
                         LinearProgressIndicator(
                             progress = { topFrac },
@@ -5102,7 +5180,8 @@ fun BitchordFullScreenPlayer(
                             onSeek = { timeMs ->
                                 if (state.currentDurationMs > 0L) vm.seekTo((timeMs.toFloat() / state.currentDurationMs).coerceIn(0f, 1f))
                             },
-                            accent = playerAccent
+                            accent = playerAccent,
+                            vm = vm
                         )
                         OverlayTab.QUEUE -> {
                             Column(modifier = Modifier.fillMaxSize()) {

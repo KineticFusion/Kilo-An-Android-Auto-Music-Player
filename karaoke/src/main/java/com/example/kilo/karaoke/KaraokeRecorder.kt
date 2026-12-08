@@ -13,6 +13,8 @@ import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.media.MediaMuxer
 import android.media.MediaRecorder
+import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.NoiseSuppressor
 import android.net.Uri
 import android.os.Build
 import android.os.Process
@@ -57,15 +59,17 @@ class KaraokeRecorder(
     private var activeSampleRate: Int = 44_100
     private var totalFramesEncoded: Long = 0L
     private var pcmTap: BackingPcmTap? = null
+    private var noiseSuppressor: NoiseSuppressor? = null
+    private var echoCanceler: AcousticEchoCanceler? = null
     private val TAG = "KaraokeRecorder"
 
     companion object {
         const val RECORDING_FOLDER = "Karaoke"
         const val MY_SUNG_SONGS_PLAYLIST = "My Sung Songs"
         private const val READ_FRAMES = 1024
-        private const val AAC_BIT_RATE = 192_000
-        private const val MIC_MIX_GAIN = 1.0f
-        private const val BACKING_MIX_GAIN = 0.55f
+        private const val AAC_BIT_RATE = 256_000
+        private const val MIC_MIX_GAIN = 0.72f
+        private const val BACKING_MIX_GAIN = 0.45f
     }
 
     /**
@@ -105,6 +109,7 @@ class KaraokeRecorder(
                 ?: throw IOException("Unable to initialize microphone AudioRecord")
             audioRecord = recorder
             activeSampleRate = chosenRate
+            attachHardwareMicEffects(recorder.audioSessionId)
 
             val tempFile = File.createTempFile("kilo_karaoke_", ".m4a", context.cacheDir)
             tempOutputFile = tempFile
@@ -143,28 +148,57 @@ class KaraokeRecorder(
         }
     }
 
+    private fun attachHardwareMicEffects(sessionId: Int) {
+        releaseHardwareMicEffects()
+        runCatching {
+            if (NoiseSuppressor.isAvailable()) {
+                noiseSuppressor = NoiseSuppressor.create(sessionId)?.apply { enabled = true }
+            }
+        }
+        runCatching {
+            if (AcousticEchoCanceler.isAvailable()) {
+                echoCanceler = AcousticEchoCanceler.create(sessionId)?.apply { enabled = true }
+            }
+        }
+    }
+
+    private fun releaseHardwareMicEffects() {
+        runCatching { noiseSuppressor?.release() }
+        noiseSuppressor = null
+        runCatching { echoCanceler?.release() }
+        echoCanceler = null
+    }
+
     @SuppressLint("MissingPermission")
     private fun createAudioRecord(preferredRate: Int): Pair<AudioRecord, Int>? {
         val rates = if (preferredRate == 44_100) intArrayOf(44_100, 48_000) else intArrayOf(preferredRate, 44_100)
-        for (rate in rates) {
-            val minBuf = AudioRecord.getMinBufferSize(
-                rate,
-                AudioFormat.CHANNEL_IN_MONO,
-                AudioFormat.ENCODING_PCM_16BIT
-            )
-            if (minBuf <= 0) continue
-            val bufSize = maxOf(minBuf * 2, READ_FRAMES * 2 * 4)
-            val rec = AudioRecord(
-                MediaRecorder.AudioSource.MIC,
-                rate,
-                AudioFormat.CHANNEL_IN_MONO,
-                AudioFormat.ENCODING_PCM_16BIT,
-                bufSize
-            )
-            if (rec.state == AudioRecord.STATE_INITIALIZED) {
-                return rec to rate
+        val sources = intArrayOf(
+            MediaRecorder.AudioSource.MIC,
+            MediaRecorder.AudioSource.VOICE_RECOGNITION
+        )
+        for (source in sources) {
+            for (rate in rates) {
+                val minBuf = AudioRecord.getMinBufferSize(
+                    rate,
+                    AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT
+                )
+                if (minBuf <= 0) continue
+                val bufSize = maxOf(minBuf * 2, READ_FRAMES * 2 * 4)
+                val rec = runCatching {
+                    AudioRecord(
+                        source,
+                        rate,
+                        AudioFormat.CHANNEL_IN_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT,
+                        bufSize
+                    )
+                }.getOrNull() ?: continue
+                if (rec.state == AudioRecord.STATE_INITIALIZED) {
+                    return rec to rate
+                }
+                rec.release()
             }
-            rec.release()
         }
         return null
     }
@@ -182,6 +216,13 @@ class KaraokeRecorder(
         val pcmOut = ByteBuffer.allocate(READ_FRAMES * 4).order(ByteOrder.LITTLE_ENDIAN)
         val bufferInfo = MediaCodec.BufferInfo()
 
+        // Clean linear vocal chain: 80Hz HPF + smooth noise gate + linear envelope compressor (zero waveshaping distortion)
+        var hpPrevIn = 0f
+        var hpPrevOut = 0f
+        val hpAlpha = 1f / (1f + (2f * Math.PI.toFloat() * 80f) / sampleRate.toFloat())
+        var envFollow = 0f
+        var compGain = 1f
+
         while (isRecording.get()) {
             val read = recorder.read(micShorts, 0, READ_FRAMES)
             if (read <= 0) continue
@@ -189,9 +230,36 @@ class KaraokeRecorder(
             tap.readResampled(backL, backR, read, sampleRate)
             pcmOut.clear()
             for (i in 0 until read) {
-                val mic = (micShorts[i] / 32768f) * MIC_MIX_GAIN
-                val mixL = softLimit(backL[i] * BACKING_MIX_GAIN + mic)
-                val mixR = softLimit(backR[i] * BACKING_MIX_GAIN + mic)
+                val rawMic = micShorts[i] / 32768f
+                // 80Hz high-pass filter removes handling rumble & breath thumps
+                val hp = hpAlpha * (hpPrevOut + rawMic - hpPrevIn)
+                hpPrevIn = rawMic
+                hpPrevOut = hp
+
+                // Smooth envelope follower for gentle noise gate & linear gain compression
+                val absMic = kotlin.math.abs(hp)
+                envFollow = if (absMic > envFollow) {
+                    envFollow * 0.92f + absMic * 0.08f
+                } else {
+                    envFollow * 0.9993f + absMic * 0.0007f
+                }
+                val gateGain = if (envFollow < 0.003f) (envFollow / 0.003f).coerceIn(0.25f, 1f) else 1f
+
+                // Linear 3:1 compressor above 0.35 threshold (smooth gain reduction, zero clipping distortion)
+                val targetComp = if (envFollow > 0.35f) {
+                    (0.35f + (envFollow - 0.35f) / 3f) / envFollow
+                } else {
+                    1f
+                }
+                compGain = if (targetComp < compGain) {
+                    compGain * 0.90f + targetComp * 0.10f
+                } else {
+                    compGain * 0.9990f + targetComp * 0.0010f
+                }
+
+                val cleanMic = hp * gateGain * compGain * MIC_MIX_GAIN
+                val mixL = softLimit(backL[i] * BACKING_MIX_GAIN + cleanMic)
+                val mixR = softLimit(backR[i] * BACKING_MIX_GAIN + cleanMic)
                 pcmOut.putShort((mixL * 32767f).roundToInt().coerceIn(-32768, 32767).toShort())
                 pcmOut.putShort((mixR * 32767f).roundToInt().coerceIn(-32768, 32767).toShort())
             }
@@ -302,6 +370,7 @@ class KaraokeRecorder(
             runCatching { audioRecord?.stop() }
             runCatching { audioRecord?.release() }
             audioRecord = null
+            releaseHardwareMicEffects()
 
             mediaCodec?.let { codec ->
                 val inIdx = codec.dequeueInputBuffer(10_000L)

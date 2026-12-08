@@ -820,6 +820,25 @@ class Sing(
         }
     }
 
+    fun cancelSeparation(videoId: String? = null) {
+        val targetId = videoId?.takeIf { it.isNotBlank() } ?: activeSeparationId
+        activeSeparationId = null
+        if (!targetId.isNullOrBlank()) {
+            BackgroundVocalStripper.cancelTrack(targetId)
+            _karaokeAudioProcessor.updateBackgroundSeparationProgress(
+                songId = targetId,
+                progressFraction = 0f,
+                estimatedRemainingSeconds = 0,
+                isComplete = false,
+                modelLabel = "Cancelled"
+            )
+        } else {
+            BackgroundVocalStripper.cancelAll()
+        }
+        _karaokeAudioProcessor.detachOnnxSession()
+        _engineState.value = KaraokeEngineState.DspActive
+    }
+
     fun setSemitones(v: Int) {
         _semitones.value = v.coerceIn(-6, 6)
         pitchShiftProcessor?.setSemitones(_semitones.value)

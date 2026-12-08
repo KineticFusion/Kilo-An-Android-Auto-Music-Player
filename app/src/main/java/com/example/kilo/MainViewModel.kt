@@ -5939,6 +5939,68 @@ fun startKaraokeRecording() {
     }
 }
 
+sealed class RecordingEnhanceState {
+    data object Idle : RecordingEnhanceState()
+    data class DownloadingModel(val percent: Int) : RecordingEnhanceState()
+    data class Upscaling(val percent: Int) : RecordingEnhanceState()
+}
+
+private val _pendingEnhanceRecordingUri = MutableStateFlow<Uri?>(null)
+val pendingEnhanceRecordingUri: StateFlow<Uri?> = _pendingEnhanceRecordingUri.asStateFlow()
+
+private val _recordingEnhanceState = MutableStateFlow<RecordingEnhanceState>(RecordingEnhanceState.Idle)
+val recordingEnhanceState: StateFlow<RecordingEnhanceState> = _recordingEnhanceState.asStateFlow()
+
+fun isAiEnhanceModelReady(): Boolean =
+    com.example.kilo.karaoke.SpleeterModelManager(getApplication()).isReady()
+
+fun dismissEnhanceRecordingPrompt() {
+    _pendingEnhanceRecordingUri.value = null
+}
+
+fun enhanceSavedRecording(uri: Uri) {
+    _pendingEnhanceRecordingUri.value = null
+    if (_recordingEnhanceState.value !is RecordingEnhanceState.Idle) return
+    val app = getApplication<Application>()
+    val treeUri = _state.value.downloadDirectoryUri?.let(Uri::parse)
+    viewModelScope.launch(Dispatchers.IO) {
+        val modelManager = com.example.kilo.karaoke.SpleeterModelManager(app)
+        if (!modelManager.isReady()) {
+            _recordingEnhanceState.value = RecordingEnhanceState.DownloadingModel(0)
+            val dl = modelManager.downloadAndInstall(
+                onProgress = { pct, _, _ ->
+                    _recordingEnhanceState.value = RecordingEnhanceState.DownloadingModel(pct.coerceIn(0, 100))
+                }
+            )
+            if (dl.isFailure) {
+                _recordingEnhanceState.value = RecordingEnhanceState.Idle
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(app, "Could not install AI model: ${dl.exceptionOrNull()?.message ?: "error"}", Toast.LENGTH_SHORT).show()
+                }
+                return@launch
+            }
+            singManager.refreshModelState()
+        }
+
+        _recordingEnhanceState.value = RecordingEnhanceState.Upscaling(0)
+        val res = com.example.kilo.karaoke.AiRecordingEnhancer.enhance(app, uri, modelManager) { frac ->
+            _recordingEnhanceState.value = RecordingEnhanceState.Upscaling((frac * 100f).toInt().coerceIn(0, 100))
+        }
+        _recordingEnhanceState.value = RecordingEnhanceState.Idle
+        if (res.isSuccess) {
+            _karaokeRecordings.value = runCatching { singManager.getAllRecordings(treeUri) }.getOrDefault(emptyList())
+            scanDownloadedFolder(showMessage = false)
+            withContext(Dispatchers.Main) {
+                Toast.makeText(app, "Recording upscaled with Spleeter 2-Stems FP16 ONNX", Toast.LENGTH_SHORT).show()
+            }
+        } else {
+            withContext(Dispatchers.Main) {
+                Toast.makeText(app, "Could not upscale recording: ${res.exceptionOrNull()?.message ?: "error"}", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+}
+
 fun stopKaraokeRecording() {
     if (!_isKaraokeRecording.value) return
     karaokeRecordingTimerJob?.cancel()
@@ -5951,6 +6013,7 @@ fun stopKaraokeRecording() {
         _karaokeRecordings.value = runCatching { singManager.getAllRecordings(treeUri) }.getOrDefault(emptyList())
         if (savedUri != null) {
             scanDownloadedFolder(showMessage = false)
+            _pendingEnhanceRecordingUri.value = savedUri
         }
         val msg = when {
             savedUri != null -> "Recording saved to your library"
@@ -7006,6 +7069,20 @@ currentPosMs = target
         com.example.kilo.karaoke.BackgroundVocalStripper.resetTrack(vid)
         singManager.stemStore.delete(vid)
         setSingMode(true)
+    }
+
+    fun cancelVocalStripping() {
+        val activeSong = _state.value.activeSong
+        val vid = activeSingSeparationVideoId ?: activeSong.videoId.ifBlank { activeSong.id }
+        singSeparationJob?.cancel()
+        singSeparationJob = null
+        activeSingSeparationVideoId = null
+        activeSingSeparationSongTitle = null
+        pendingSingSeparationSong = null
+        _singWaitingForOtherSong.value = null
+        com.example.kilo.karaoke.BackgroundVocalStripper.cancelAll()
+        singManager.cancelSeparation(vid.takeIf { it.isNotBlank() })
+        Toast.makeText(getApplication(), "Vocal stripping cancelled", Toast.LENGTH_SHORT).show()
     }
 
     fun startSingStemSeparationIfAvailable(targetSong: SongItemClean = _state.value.activeSong) {
