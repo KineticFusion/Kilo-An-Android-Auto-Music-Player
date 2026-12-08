@@ -2,7 +2,6 @@ package com.example.kilo.spotify
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.content.SharedPreferences
 import android.graphics.Color as AndroidColor
 import android.os.Build
 import android.util.Log
@@ -64,40 +63,20 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.kilo.streaming.HybridSourceRegistry
 
 /**
- * Spotify Bearer token interceptor - captures Authorization headers from api.spotify.com requests
- */
-class SpotifyTokenInterceptor {
-    private var capturedToken: String? = null
-    private var captureListener: ((String) -> Unit)? = null
-
-    fun setCaptureListener(listener: (String) -> Unit) {
-        captureListener = listener
-    }
-
-    fun onTokenCaptured(token: String) {
-        capturedToken = token
-        captureListener?.invoke(token)
-        Log.d("KiloSpotifyAuth", "Bearer token captured: ${token.take(20)}...")
-    }
-
-    fun getCapturedToken(): String? = capturedToken
-
-    fun clear() {
-        capturedToken = null
-    }
-}
-
-/**
  * Spotify Authentication Manager using in-app WebView (mirrors YouTube BitChordWebViewLoginDialog pattern)
  * Loads accounts.spotify.com/login, captures sp_dc cookie on open.spotify.com redirect
  * Intercepts api.spotify.com requests to capture Bearer Authorization tokens
  */
 object SpotifyAuthManager {
-    private val tokenInterceptor = SpotifyTokenInterceptor()
     private const val TAG = "KiloSpotifyAuth"
     private const val PREFS_NAME = "kilo_spotify_web_session"
     private const val KEY_SP_DC_COOKIE = "sp_dc_cookie"
     private const val KEY_COOKIE_EXPIRY = "cookie_expiry"
+
+    /**
+     * Gets the token interceptor from HybridSourceRegistry for accessing captured tokens.
+     */
+    fun getTokenInterceptor(): com.example.kilo.streaming.SpotifyTokenInterceptor = HybridSourceRegistry.getTokenInterceptor()
 
     /**
      * Saves the Spotify web session cookie (sp_dc) for API authentication
@@ -165,11 +144,6 @@ object SpotifyAuthManager {
     fun isLoggedIn(context: Context): Boolean {
         return getSpDcCookie(context) != null
     }
-
-    /**
-     * Gets the token interceptor for capturing Bearer tokens from API requests
-     */
-    fun getTokenInterceptor(): SpotifyTokenInterceptor = tokenInterceptor
 }
 
 /**
@@ -185,7 +159,9 @@ fun SpotifyLoginDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
     var loading by remember { mutableStateOf(true) }
+    var manualInputLoading by remember { mutableStateOf(false) }
     var showManualInput by remember { mutableStateOf(false) }
     var manualSpDc by remember { mutableStateOf("") }
     var manualError by remember { mutableStateOf<String?>(null) }
@@ -220,7 +196,7 @@ fun SpotifyLoginDialog(
                 }
 
                 // Loading indicator
-                if (loading && !showManualInput) {
+                if ((loading && !showManualInput) || manualInputLoading) {
                     LinearProgressIndicator(
                         modifier = Modifier.fillMaxWidth(),
                         color = Color(0xFF1DB954),
@@ -267,10 +243,59 @@ fun SpotifyLoginDialog(
                             Button(
                                 onClick = {
                                     if (manualSpDc.isNotBlank()) {
-                                        // Validate and save manual sp_dc
+                                        // Validate and save manual sp_dc, then wait for token
                                         val cookies = "sp_dc=${manualSpDc.trim()}"
                                         SpotifyAuthManager.saveWebSession(context, cookies)
-                                        onLoginSuccess()
+
+                                        // Prepare interceptor for new token capture
+                                        val interceptor = SpotifyAuthManager.getTokenInterceptor()
+                                        interceptor.prepareForNewCapture()
+
+                                        // Show loading state while waiting for token
+                                        manualInputLoading = true
+
+                                        // Fetch token via coroutine (suspend function)
+                                        val auth = SpotifyAuth(context)
+                                        auth.saveWebSession(manualSpDc.trim())
+                                        HybridSourceRegistry.saveSpotifyWebSession(context, cookies)
+
+                                        coroutineScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                                            try {
+                                                // Try to get token via hidden WebView first
+                                                val session = auth.getValidSession()
+                                                val token = session?.accessToken?.takeIf { it.isNotBlank() }
+                                                if (token != null) {
+                                                    Log.d("KiloSpotifyAuth", "Bearer token fetched via hidden WebView: ${token.take(20)}...")
+                                                    interceptor.onTokenCaptured(token)
+                                                    HybridSourceRegistry.saveSpotifyWebSession(
+                                                        context = context,
+                                                        cookie = cookies,
+                                                        accessToken = token,
+                                                        expiresAtMs = session.expiresAt
+                                                    )
+                                                }
+
+                                                // Wait for token capture with timeout (for cases where token comes from shouldInterceptRequest)
+                                                val capturedToken = token ?: interceptor.awaitTokenCapture(timeoutMs = 10_000L)
+                                                coroutineScope.launch(kotlinx.coroutines.Dispatchers.Main) {
+                                                    manualInputLoading = false
+                                                    if (capturedToken != null) {
+                                                        Log.d("KiloSpotifyAuth", "Token verified, calling onLoginSuccess")
+                                                        onLoginSuccess()
+                                                    } else {
+                                                        Log.e("KiloSpotifyAuth", "Token capture timed out")
+                                                        // Still call onLoginSuccess so the sync can try the stored token
+                                                        onLoginSuccess()
+                                                    }
+                                                }
+                                            } catch (e: Exception) {
+                                                Log.e("KiloSpotifyAuth", "Error during token fetch", e)
+                                                coroutineScope.launch(kotlinx.coroutines.Dispatchers.Main) {
+                                                    manualInputLoading = false
+                                                    onLoginSuccess()
+                                                }
+                                            }
+                                        }
                                     } else {
                                         manualError = "Please enter sp_dc cookie"
                                     }
@@ -350,7 +375,10 @@ fun SpotifyLoginDialog(
                                         if (showManualInput || loginHandled) return
                                         val openCookies = cookieManager.getCookie("https://open.spotify.com").orEmpty()
                                         val accountCookies = cookieManager.getCookie("https://accounts.spotify.com").orEmpty()
-                                        val cookies = if (openCookies.contains("sp_dc=")) openCookies else accountCookies
+                                        val statusCookies = cookieManager.getCookie("https://accounts.spotify.com/en/status").orEmpty()
+                                        val cookies = listOf(openCookies, accountCookies, statusCookies)
+                                            .firstOrNull { it.contains("sp_dc=") }
+                                            .orEmpty()
                                         val spDc = cookies.split(";")
                                             .map { it.trim() }
                                             .find { it.startsWith("sp_dc=") && it.length > 6 }
@@ -363,12 +391,34 @@ fun SpotifyLoginDialog(
                                         HybridSourceRegistry.saveSpotifyWebSession(context, "sp_dc=$spDc")
                                         val auth = SpotifyAuth(context)
                                         auth.saveWebSession(spDc)
-                                        Log.d("KiloSpotifyAuth", "sp_dc captured ($source), closing login dialog")
-                                        android.os.Handler(android.os.Looper.getMainLooper()).post {
-                                            onLoginSuccess()
-                                        }
+                                        Log.d("KiloSpotifyAuth", "sp_dc captured ($source), bootstrapping session (3.6.0)")
+
+                                        val interceptor = SpotifyAuthManager.getTokenInterceptor()
+                                        interceptor.prepareForNewCapture()
+
                                         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
-                                            runCatching { auth.getValidSession() }
+                                            try {
+                                                val session = auth.getValidSession()
+                                                val token = session?.accessToken?.takeIf { it.isNotBlank() }
+                                                if (token != null) {
+                                                    Log.d("KiloSpotifyAuth", "Bearer token ready: ${token.take(16)}...")
+                                                    interceptor.onTokenCaptured(token)
+                                                    HybridSourceRegistry.saveSpotifyWebSession(
+                                                        context = context,
+                                                        cookie = "sp_dc=$spDc",
+                                                        accessToken = token,
+                                                        expiresAtMs = session.expiresAt
+                                                    )
+                                                }
+                                                withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                                    onLoginSuccess()
+                                                }
+                                            } catch (e: Exception) {
+                                                Log.e("KiloSpotifyAuth", "Error during token fetch", e)
+                                                withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                                    onLoginSuccess()
+                                                }
+                                            }
                                         }
                                     }
 
@@ -397,14 +447,10 @@ fun SpotifyLoginDialog(
                                     // Intercept api.spotify.com / open.spotify.com/api/token requests
                                     override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
                                         val url = request?.url?.toString() ?: ""
-                                        if (url.startsWith("https://open.spotify.com/api/token")) {
+                                        if (url.contains("/api/token")) {
                                             checkSpDcAndFinish("tokenIntercept")
-                                            return WebResourceResponse(
-                                                "text/plain", "utf-8", 204, "No Content",
-                                                emptyMap(), java.io.ByteArrayInputStream(ByteArray(0))
-                                            )
                                         }
-                                        if (url.startsWith("https://api.spotify.com/") || url.startsWith("https://api-partner.spotify.com/")) {
+                                        if (url.startsWith("https://api.spotify.com/") || url.startsWith("https://api-partner.spotify.com/") || url.contains("/api/token")) {
                                             val authHeader = request?.requestHeaders?.get("Authorization")
                                             if (authHeader != null && authHeader.startsWith("Bearer ")) {
                                                 val token = authHeader.substringAfter("Bearer ").trim()
@@ -428,8 +474,8 @@ fun SpotifyLoginDialog(
                                         loading = false
                                     }
                                 }
-                                // Load Spotify login page with continue=open.spotify.com (Prism SessionWeb.SIGN_IN)
-                                loadUrl("https://accounts.spotify.com/login?continue=https%3A%2F%2Fopen.spotify.com%2F")
+                                // Load Spotify login page redirecting to lightweight /en/status (3.6.0)
+                                loadUrl("https://accounts.spotify.com/login?continue=https%3A%2F%2Faccounts.spotify.com%2Fen%2Fstatus")
                             }
                         }
                     )

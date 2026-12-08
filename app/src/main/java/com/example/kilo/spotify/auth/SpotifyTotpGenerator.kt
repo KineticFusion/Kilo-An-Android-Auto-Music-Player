@@ -83,9 +83,66 @@ object SpotifyTotpGenerator {
     }
 
     internal fun deriveSecretFromClientId(clientId: String): String {
-        // Placeholder for actual Spotify Web Player TOTP secret derivation
-        // In practice, this would involve a more complex derivation
         return clientId.padEnd(32, 'A').substring(0, 32).uppercase()
+    }
+
+    private const val NUANCES_URL =
+        "https://gist.githubusercontent.com/sonic-liberation/22ed9c6ba463899e933427f7de1f0eef/raw/nuances.json"
+    private const val NUANCE_CACHE_TTL_MS = 5 * 60 * 1000L
+
+    data class TotpPayload(
+        val totp: String,
+        val totpServer: String,
+        val totpVer: String
+    )
+
+    @Volatile
+    private var cachedSecret: String? = null
+
+    @Volatile
+    private var cachedVersion: String = "19"
+
+    @Volatile
+    private var cachedAtMs: Long = 0L
+
+    fun refreshTotpConfig() {
+        cachedAtMs = 0L
+        fetchLatestNuance()
+    }
+
+    private fun fetchLatestNuance(): Pair<String, String>? {
+        val now = System.currentTimeMillis()
+        val existingSecret = cachedSecret
+        if (!existingSecret.isNullOrBlank() && (now - cachedAtMs) < NUANCE_CACHE_TTL_MS) {
+            return existingSecret to cachedVersion
+        }
+        return runCatching {
+            val conn = java.net.URL(NUANCES_URL).openConnection() as java.net.HttpURLConnection
+            conn.requestMethod = "GET"
+            conn.connectTimeout = 8_000
+            conn.readTimeout = 8_000
+            if (conn.responseCode !in 200..299) return@runCatching null
+            val text = conn.inputStream.bufferedReader().use { it.readText() }
+            conn.disconnect()
+            val arr = org.json.JSONArray(text)
+            if (arr.length() == 0) return@runCatching null
+            val latest = arr.getJSONObject(arr.length() - 1)
+            val secret = latest.optString("s").trim()
+            val ver = latest.optString("v").ifBlank { latest.optInt("v", 19).toString() }
+            if (secret.isBlank()) return@runCatching null
+            cachedSecret = secret
+            cachedVersion = ver
+            cachedAtMs = now
+            secret to ver
+        }.getOrNull()
+    }
+
+    fun generateDynamicTotpPayload(serverTimeSeconds: Long): TotpPayload? {
+        val (secret, ver) = fetchLatestNuance() ?: return null
+        val localSeconds = System.currentTimeMillis() / 1000L
+        val totp = generateTotp(secret, localSeconds)
+        val totpServer = generateTotp(secret, serverTimeSeconds)
+        return TotpPayload(totp = totp, totpServer = totpServer, totpVer = ver)
     }
 }
 

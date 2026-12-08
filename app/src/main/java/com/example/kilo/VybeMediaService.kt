@@ -343,6 +343,7 @@ fun SongItemClean.toMediaItem(): MediaItem {
     val localDirectUri = audioUrl.takeIf { it.startsWith("content://") || it.startsWith("file://") }
     LosslessSource.register(this, vid)
     PlaybackRepository.remember(this)
+    com.example.kilo.spotify.SpotifyPlaceholderResolver.rememberSong(this)
     val fingerprint = listOf(title, artist, album, durationMs.toString(), coverUrl, localDirectUri.orEmpty()).joinToString("\u001f")
     PlaybackRepository.mediaItem(vid, fingerprint)?.let { return it }
     val item = MediaItemCache.getOrCreate(vid, fingerprint) {
@@ -822,8 +823,8 @@ object PlayerHolder {
                     .setBufferDurationsMs(
                         /* minBufferMs = */ 15_000,
                         /* maxBufferMs = */ 50_000,
-                        /* bufferForPlaybackMs = */ 500,
-                        /* bufferForPlaybackAfterRebufferMs = */ 1_000
+                        /* bufferForPlaybackMs = */ 200,
+                        /* bufferForPlaybackAfterRebufferMs = */ 400
                     )
                     .setTargetBufferBytes(-1)
                     .setPrioritizeTimeOverSizeThresholds(true)
@@ -841,7 +842,7 @@ object PlayerHolder {
                 .setBandwidthMeter(meter)
                 .setLoadControl(
                     DefaultLoadControl.Builder()
-                        .setBufferDurationsMs(15_000, 50_000, 500, 1_000)
+                        .setBufferDurationsMs(15_000, 50_000, 200, 400)
                         .setTargetBufferBytes(-1)
                         .setPrioritizeTimeOverSizeThresholds(true)
                         .build()
@@ -1798,37 +1799,55 @@ object PlayerHolder {
         preferredItag: String? = null
     ): StreamInfo? {
         StreamRequestDiagnostics.enabled = BuildConfig.DEBUG
-        if (forceRefresh) {
-            StreamResolverProvider.get()?.invalidate(videoId, refused = false)
-            LosslessSource.invalidateForRefresh(videoId)
-            FastStream.invalidateForRefresh(videoId)
+        com.example.kilo.spotify.SpotifyPlaceholderResolver.init(ctx)
+        if (videoId.startsWith("local:") || videoId.startsWith("karaoke_rec_") || videoId.startsWith("content://")) {
+            return null
         }
-        val repositoryCandidate = if (forceRefresh) null else PlaybackRepository.resolvedStream(videoId)
+        val effectiveVideoId = if (com.example.kilo.spotify.SpotifyPlaceholderResolver.isSpotifyPlaceholderId(videoId)) {
+            com.example.kilo.spotify.SpotifyPlaceholderResolver.resolveToYouTubeVideoId(ctx, videoId)
+                ?: run {
+                    val label = LosslessSource.song(videoId)?.title?.takeIf { it.isNotBlank() } ?: videoId
+                    throw IOException("No playable YouTube match found for $label")
+                }
+        } else {
+            videoId
+        }
+        if (forceRefresh) {
+            StreamResolverProvider.get()?.invalidate(effectiveVideoId, refused = false)
+            LosslessSource.invalidateForRefresh(effectiveVideoId)
+            FastStream.invalidateForRefresh(effectiveVideoId)
+        }
+        val repositoryCandidate = if (forceRefresh) null else PlaybackRepository.resolvedStream(effectiveVideoId)
         val repositoryHit = repositoryCandidate?.takeIf(FastStream::validate)
         if (repositoryCandidate != null && repositoryHit == null) {
-            Log.w("KiloPlayback", "cached stream URL rejected id=$videoId; resolving a fresh source")
-            invalidateStreamSource(videoId, refused = true)
+            Log.w("KiloPlayback", "cached stream URL rejected id=$effectiveVideoId; resolving a fresh source")
+            invalidateStreamSource(effectiveVideoId, refused = true)
         }
-        val cacheHit = repositoryHit != null || (!forceRefresh && ResolvedTrackCache.peek(videoId) != null)
-        PlaybackMetrics.onResolverStarted(videoId, cacheHit)
+        val cacheHit = repositoryHit != null || (!forceRefresh && ResolvedTrackCache.peek(effectiveVideoId) != null)
+        PlaybackMetrics.onResolverStarted(effectiveVideoId, cacheHit)
         val startedAt = SystemClock.elapsedRealtime()
         repositoryHit?.let { cached ->
-            PlaybackMetrics.onResolverFinished(videoId, startedAt, cached)
+            PlaybackMetrics.onResolverFinished(effectiveVideoId, startedAt, cached)
             PlaybackWarmupManager.onResolverReady()
             return cached
         }
         // Use YtRepo.fetchStream (NewPipeExtractor) first for instant (< 200 ms) stream resolution,
         // with Prism's StreamResolver pipeline as fallback.
         val info = try {
-            YtRepo.fetchStream(videoId)
-                ?: runCatching { StreamResolverProvider.getOrCreate(ctx).resolve(videoId) }.getOrNull()
+            YtRepo.fetchStream(effectiveVideoId)
+                ?: runCatching { StreamResolverProvider.getOrCreate(ctx).resolve(effectiveVideoId) }.getOrNull()
         } catch (error: Throwable) {
-            PlaybackMetrics.onResolverFinished(videoId, startedAt, null, error.message)
+            PlaybackMetrics.onResolverFinished(effectiveVideoId, startedAt, null, error.message)
             PlaybackWarmupManager.onResolverReady()
             throw error
         }
-        if (info != null) PlaybackRepository.rememberResolvedStream(videoId, info)
-        PlaybackMetrics.onResolverFinished(videoId, startedAt, info)
+        if (info != null) {
+            PlaybackRepository.rememberResolvedStream(effectiveVideoId, info)
+            if (effectiveVideoId != videoId) {
+                PlaybackRepository.rememberResolvedStream(videoId, info)
+            }
+        }
+        PlaybackMetrics.onResolverFinished(effectiveVideoId, startedAt, info)
         PlaybackWarmupManager.onResolverReady()
         return info
     }

@@ -516,16 +516,24 @@ object YtRepo {
     }
 
     fun fetchPlaylistTracks(playlistId: String): List<SongItemClean> {
+        val cleanId = playlistId.removePrefix("VL").trim()
+        if (cleanId.isBlank()) return emptyList()
+
+        // 1. Primary: YT Music `browse` (VL<id>) returns full playlist shelves + continuations for all songs
+        val browseTracks = fetchBrowsePlaylistTracks("VL$cleanId")
+        if (browseTracks.isNotEmpty()) return browseTracks
+
+        // 2. Fallback: YT Music `next` panel pagination
         var json: JSONObject? = ytMusicPost(
             "next",
-            JSONObject().put("playlistId", playlistId)
+            JSONObject().put("playlistId", cleanId)
                 .put("enablePersistentPlaylistPanel", true)
                 .put("isAudioOnly", true)
         )
-        if (json == null) return fetchPublicYouTubePlaylistTracks(playlistId)
+        if (json == null) return fetchPublicYouTubePlaylistTracks(cleanId)
         val tracks = mutableListOf<SongItemClean>()
         var pages = 0
-        while (json != null && pages < 20) {
+        while (json != null && pages < 40) {
             val nodes = mutableListOf<JSONObject>()
             collect(json, "playlistPanelVideoRenderer", nodes)
             nodes.forEach { row ->
@@ -549,19 +557,81 @@ object YtRepo {
             val encoded = URLEncoder.encode(continuation, "UTF-8")
             json = ytMusicPost(
                 "next",
-                JSONObject().put("playlistId", playlistId).put("continuation", continuation)
+                JSONObject().put("playlistId", cleanId).put("continuation", continuation)
                     .put("enablePersistentPlaylistPanel", true).put("isAudioOnly", true),
                 "&ctoken=$encoded&continuation=$encoded&type=next"
             )
             pages++
         }
-        return tracks.distinctBy { it.videoId }.ifEmpty { fetchPublicYouTubePlaylistTracks(playlistId) }
+        return tracks.distinctBy { it.videoId }.ifEmpty { fetchPublicYouTubePlaylistTracks(cleanId) }
+    }
+
+    private fun fetchBrowsePlaylistTracks(browseId: String): List<SongItemClean> {
+        var json: JSONObject? = ytMusicPost("browse", JSONObject().put("browseId", browseId)) ?: return emptyList()
+        val tracks = mutableListOf<SongItemClean>()
+        val seenTokens = mutableSetOf<String>()
+        var pages = 0
+        while (json != null && pages < 40) {
+            val itemNodes = mutableListOf<JSONObject>()
+            collect(json, "musicResponsiveListItemRenderer", itemNodes)
+            itemNodes.forEach { row ->
+                parseResponsiveItem(row, tracks.size)?.takeIf { it.videoId.isNotBlank() }?.let { tracks += it }
+            }
+            if (itemNodes.isEmpty()) {
+                val panelNodes = mutableListOf<JSONObject>()
+                collect(json, "playlistPanelVideoRenderer", panelNodes)
+                panelNodes.forEach { row ->
+                    val videoId = row.optString("videoId")
+                    val title = runsText(row.optJSONObject("title")).firstOrNull()
+                    if (videoId.isNotBlank() && title != null) {
+                        val artist = runsText(row.optJSONObject("longBylineText")).firstOrNull() ?: "Unknown"
+                        tracks += SongItemClean(
+                            id = videoId, videoId = videoId, title = title, artist = artist, album = "YouTube Music",
+                            coverUrl = bestThumb(row.optJSONObject("thumbnail")),
+                            themeColor = paletteColors[tracks.size % paletteColors.size],
+                            durationMs = parseDuration(runsText(row.optJSONObject("lengthText")).firstOrNull().orEmpty()),
+                            isExplicit = row.toString().contains("explicit", ignoreCase = true)
+                        )
+                    }
+                }
+            }
+
+            val nextTokens = mutableListOf<JSONObject>()
+            collect(json, "nextContinuationData", nextTokens)
+            var continuation = nextTokens.firstOrNull()?.optString("continuation").orEmpty()
+            if (continuation.isBlank()) {
+                val cmdNodes = mutableListOf<JSONObject>()
+                collect(json, "continuationCommand", cmdNodes)
+                continuation = cmdNodes.firstOrNull()?.optString("token").orEmpty()
+            }
+            if (continuation.isBlank() || !seenTokens.add(continuation)) break
+            val encoded = URLEncoder.encode(continuation, "UTF-8")
+            json = ytMusicPost(
+                "browse",
+                JSONObject().put("continuation", continuation),
+                "&ctoken=$encoded&continuation=$encoded&type=next"
+            )
+            pages++
+        }
+        return tracks.distinctBy { it.videoId }
     }
 
     private fun fetchPublicYouTubePlaylistTracks(playlistId: String): List<SongItemClean> = runCatching {
         val url = "https://www.youtube.com/playlist?list=$playlistId"
         val info = PlaylistInfo.getInfo(ServiceList.YouTube, url)
-        info.relatedItems.filterIsInstance<StreamInfoItem>().mapIndexedNotNull { index, item ->
+        val collected = mutableListOf<StreamInfoItem>()
+        collected += info.relatedItems.filterIsInstance<StreamInfoItem>()
+        var nextPage = info.nextPage
+        var pageCount = 0
+        while (nextPage != null && pageCount < 20) {
+            val more = PlaylistInfo.getMoreItems(ServiceList.YouTube, url, nextPage)
+            val items = more.items.filterIsInstance<StreamInfoItem>()
+            if (items.isEmpty()) break
+            collected += items
+            nextPage = more.nextPage
+            pageCount++
+        }
+        collected.mapIndexedNotNull { index, item ->
             val videoId = Regex("(?:[?&]v=|youtu\\.be/)([A-Za-z0-9_-]{11})")
                 .find(item.url)?.groupValues?.getOrNull(1) ?: return@mapIndexedNotNull null
             val artwork = item.thumbnails.maxByOrNull { it.width.toLong() * it.height }?.url.orEmpty()
@@ -615,6 +685,17 @@ object YtRepo {
 
     fun fetchStream(videoId: String): StreamInfo? {
         if (videoId.isBlank()) return null
+        if (videoId.startsWith("local:") || videoId.startsWith("karaoke_rec_") ||
+            videoId.startsWith("content://") || videoId.startsWith("file://")
+        ) {
+            return null
+        }
+        if (com.example.kilo.spotify.SpotifyPlaceholderResolver.isSpotifyPlaceholderId(videoId)) {
+            val resolvedId = com.example.kilo.spotify.SpotifyPlaceholderResolver
+                .resolveToYouTubeVideoId(null, videoId)
+                ?: return null
+            return fetchStream(resolvedId)
+        }
         val now = System.currentTimeMillis()
         streamUrlCache[videoId]?.let { cached ->
             if (cached.expiresAtEpochMs > now + 60_000L) {
@@ -630,7 +711,8 @@ object YtRepo {
         }
 
         return try {
-            val resolved = fetchStreamNewPipe(videoId) ?: fetchStreamLegacy(videoId)
+            // Fast direct InnerTube /player (~250ms) first, falling back to NewPipe HTML extraction
+            val resolved = fetchStreamLegacy(videoId) ?: fetchStreamNewPipe(videoId)
             val cached = resolved?.let { info ->
                 val ttl = if (info.expiresAtEpochMs > now + 60_000L) {
                     info.expiresAtEpochMs
@@ -718,6 +800,144 @@ object YtRepo {
         }
         Log.w(TAG, "legacy stream clients all failed id=$videoId")
         return null
+    }
+
+    fun fetchVideoStreamInfo(rawVideoId: String): com.example.kilo.models.VideoStreamInfo? {
+        val videoId = if (com.example.kilo.spotify.SpotifyPlaceholderResolver.isSpotifyPlaceholderId(rawVideoId)) {
+            com.example.kilo.spotify.SpotifyPlaceholderResolver.resolveToYouTubeVideoId(null, rawVideoId) ?: return null
+        } else {
+            rawVideoId.trim()
+        }
+        if (videoId.isBlank() || com.example.kilo.spotify.SpotifyPlaceholderResolver.isNonYouTubeId(videoId)) return null
+
+        for (client in streamClients) {
+            val resolved = fetchVideoStreamForClient(videoId, client)
+            if (resolved != null) return resolved
+        }
+
+        // Fallback to NewPipe extraction with matched User-Agent
+        return runCatching {
+            val info = NPStreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$videoId")
+            val muxed = info.videoStreams
+                .filter { it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && it.isUrl && !it.content.isNullOrBlank() }
+                .maxByOrNull { it.height }
+            val muxedUrl = muxed?.content?.takeIf { it.isNotBlank() }
+            if (muxedUrl != null) {
+                return@runCatching com.example.kilo.models.VideoStreamInfo(muxedUrl, null, userAgentFor(muxedUrl), null)
+            }
+            val allVideos = (info.videoStreams + info.videoOnlyStreams)
+                .filter { it.isUrl && !it.content.isNullOrBlank() && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && it.height <= 1080 }
+                .maxByOrNull { it.height }
+            val bestAudio = info.audioStreams
+                .filter { it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && it.isUrl && !it.content.isNullOrBlank() }
+                .maxByOrNull { it.averageBitrate }
+            val vUrl = allVideos?.content?.takeIf { it.isNotBlank() }
+            val aUrl = bestAudio?.content?.takeIf { it.isNotBlank() }
+            if (vUrl != null && aUrl != null) {
+                return@runCatching com.example.kilo.models.VideoStreamInfo(vUrl, aUrl, userAgentFor(vUrl), null)
+            }
+            val dashUrl = (info.videoStreams + info.videoOnlyStreams)
+                .firstOrNull { it.deliveryMethod == DeliveryMethod.DASH && it.manifestUrl?.startsWith("http") == true }
+                ?.manifestUrl
+            if (!dashUrl.isNullOrBlank()) {
+                return@runCatching com.example.kilo.models.VideoStreamInfo("", null, userAgentFor(dashUrl), dashUrl)
+            }
+            val hls = info.hlsUrl?.takeIf { it.startsWith("http") }
+            if (hls != null) com.example.kilo.models.VideoStreamInfo(hls, null, userAgentFor(hls), null) else null
+        }.getOrNull()
+    }
+
+    private fun fetchVideoStreamForClient(videoId: String, client: StreamClient): com.example.kilo.models.VideoStreamInfo? {
+        var conn: HttpURLConnection? = null
+        return try {
+            val baseOrigin = if (client.name == "WEB_REMIX") ORIGIN else "https://www.youtube.com"
+            conn = (URL("$baseOrigin/youtubei/v1/player?prettyPrint=false")
+                .openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                doOutput = true
+                connectTimeout = 4_000
+                readTimeout = 4_000
+                setRequestProperty("Content-Type", "application/json")
+                setRequestProperty("User-Agent", client.userAgent)
+                setRequestProperty("Origin", baseOrigin)
+                setRequestProperty("Referer", "$baseOrigin/")
+                setRequestProperty("X-Goog-Api-Format-Version", "2")
+                setRequestProperty("X-YouTube-Client-Name", client.clientId)
+                setRequestProperty("X-YouTube-Client-Version", client.version)
+            }
+            val clientJson = JSONObject().apply {
+                put("clientName", client.name)
+                put("clientVersion", client.version)
+                put("hl", "en")
+                put("gl", "IN")
+                client.extra.forEach { (k, v) -> put(k, v) }
+            }
+            val payload = JSONObject().apply {
+                put("videoId", videoId)
+                put("contentCheckOk", true)
+                put("racyCheckOk", true)
+                put("context", JSONObject().put("client", clientJson))
+            }
+            OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(payload.toString()) }
+            if (conn.responseCode !in 200..299) return null
+            val res = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+            if (res.optJSONObject("playabilityStatus")?.optString("status") != "OK") return null
+            val streamingData = res.optJSONObject("streamingData") ?: return null
+
+            val adaptive = streamingData.optJSONArray("adaptiveFormats")
+            var bestVideoUrl = ""
+            var bestVideoHeight = -1
+            var bestAudioUrl = ""
+            var bestAudioBr = -1
+            if (adaptive != null) {
+                for (i in 0 until adaptive.length()) {
+                    val f = adaptive.optJSONObject(i) ?: continue
+                    val mime = f.optString("mimeType")
+                    val url = f.optString("url")
+                    if (url.isBlank()) continue
+                    if (mime.startsWith("video/mp4") || mime.startsWith("video/webm")) {
+                        val h = f.optInt("height", 0)
+                        if (h in 1..1080 && h > bestVideoHeight) {
+                            bestVideoHeight = h
+                            bestVideoUrl = url
+                        }
+                    } else if (mime.startsWith("audio/")) {
+                        val br = f.optInt("bitrate", 0)
+                        if (br > bestAudioBr) {
+                            bestAudioBr = br
+                            bestAudioUrl = url
+                        }
+                    }
+                }
+            }
+            if (bestVideoUrl.isNotBlank() && bestAudioUrl.isNotBlank()) {
+                return com.example.kilo.models.VideoStreamInfo(bestVideoUrl, bestAudioUrl, client.userAgent, null)
+            }
+
+            val formats = streamingData.optJSONArray("formats")
+            var muxedUrl = ""
+            var muxedHeight = -1
+            if (formats != null) {
+                for (i in 0 until formats.length()) {
+                    val f = formats.optJSONObject(i) ?: continue
+                    val url = f.optString("url")
+                    val h = f.optInt("height", 0)
+                    if (url.isNotBlank() && h >= muxedHeight) {
+                        muxedHeight = h
+                        muxedUrl = url
+                    }
+                }
+            }
+            if (muxedUrl.isNotBlank()) {
+                return com.example.kilo.models.VideoStreamInfo(muxedUrl, null, client.userAgent, null)
+            }
+            val hls = streamingData.optString("hlsManifestUrl").takeIf { it.startsWith("http") }
+            if (hls != null) com.example.kilo.models.VideoStreamInfo(hls, null, client.userAgent, null) else null
+        } catch (_: Exception) {
+            null
+        } finally {
+            conn?.disconnect()
+        }
     }
 
     private fun fetchStreamLegacy(videoId: String, client: StreamClient): StreamInfo? {
@@ -1016,6 +1236,7 @@ object YtRepo {
             coverUrl = thumb.ifEmpty { "https://i.ytimg.com/vi/$videoId/hqdefault.jpg" },
             themeColor = paletteColors[idx % paletteColors.size],
             isExplicit = r.toString().contains("explicit", ignoreCase = true),
+            isPlaylist = normalizedPlaylistId.isNotBlank() && videoId.isBlank()
         )
     }
 

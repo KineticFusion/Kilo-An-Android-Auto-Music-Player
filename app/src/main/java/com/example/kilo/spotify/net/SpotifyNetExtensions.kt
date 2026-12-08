@@ -7,3 +7,14 @@ inline fun <T, R> SpotifyResult<T>.mapResult(transform: (T) -> R): SpotifyResult
     is SpotifyResult.Success -> SpotifyResult.Success(transform(value))
     is SpotifyResult.Failure -> this
 }
+
+/**
+ * Returns the value if Success, or throws the error if Failure.
+ * Useful for converting SpotifyResult to Kotlin's Result pattern.
+ */
+fun <T> SpotifyResult<T>.getOrThrow(): T {
+    return when (this) {
+        is SpotifyResult.Success -> value
+        is SpotifyResult.Failure -> throw Exception("Spotify operation failed: ${error.message}")
+    }
+}

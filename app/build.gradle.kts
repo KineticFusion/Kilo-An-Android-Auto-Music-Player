@@ -19,8 +19,8 @@ android {
         applicationId = "com.example.kilo"
         minSdk = 24
         targetSdk = 37
-        versionCode = 365
-        versionName = "3.6.5"
+        versionCode = 370
+        versionName = "3.7.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndkVersion = "27.0.12077973"
@@ -73,10 +73,10 @@ android {
         }
     }
 
-    // Compress native .so libraries inside the standalone APK to keep download size ~35 MB
+    // Store native .so libraries uncompressed and 16 KB page-aligned for Android 15+ devices
     packaging {
         jniLibs {
-            useLegacyPackaging = true
+            useLegacyPackaging = false
         }
         resources {
             excludes += setOf(

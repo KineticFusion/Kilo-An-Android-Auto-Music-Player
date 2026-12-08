@@ -112,6 +112,7 @@ object Routes {
     const val ABOUT_UPDATES = "about_updates"
     const val ANDROID_AUTO_SETTINGS = "android_auto_settings"
     const val PLAYER_STYLES = "player_styles"
+    const val MOTION_STUDIO = "motion_studio"
 
     // ===== BROWSE CATEGORY ROUTES =====
     fun categoryRoute(id: String, params: String? = null): String =
@@ -147,6 +148,7 @@ fun ScreenNav.toRoute(): String = when (this) {
     ScreenNav.ABOUT_UPDATES -> Routes.ABOUT_UPDATES
     ScreenNav.ANDROID_AUTO_SETTINGS -> Routes.ANDROID_AUTO_SETTINGS
     ScreenNav.PLAYER_STYLES -> Routes.PLAYER_STYLES
+    ScreenNav.MOTION_STUDIO -> Routes.MOTION_STUDIO
     ScreenNav.EQUALIZER -> Routes.EQUALIZER
     ScreenNav.SOURCES -> Routes.SOURCES
     ScreenNav.V2_ROADMAP -> Routes.V2_ROADMAP
@@ -190,6 +192,7 @@ fun String.toScreenNav(): ScreenNav = when {
     this == Routes.ABOUT_UPDATES -> ScreenNav.ABOUT_UPDATES
     this == Routes.ANDROID_AUTO_SETTINGS -> ScreenNav.ANDROID_AUTO_SETTINGS
     this == Routes.PLAYER_STYLES -> ScreenNav.PLAYER_STYLES
+    this == Routes.MOTION_STUDIO -> ScreenNav.MOTION_STUDIO
     this == Routes.EQUALIZER -> ScreenNav.EQUALIZER
     this == Routes.SOURCES -> ScreenNav.SOURCES
     this == Routes.V2_ROADMAP -> ScreenNav.V2_ROADMAP

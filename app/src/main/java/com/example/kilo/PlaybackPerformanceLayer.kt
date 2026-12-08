@@ -547,8 +547,22 @@ object PlaybackPerformanceLayer {
     @androidx.media3.common.util.UnstableApi
     fun prepareVisible(context: Context, songs: List<SongItemClean>, section: String) {
         val limit = if (section.startsWith("search")) 10 else 20
+        com.example.kilo.spotify.SpotifyPlaceholderResolver.init(context)
         val selected = songs.asSequence()
-            .filter { it.videoId.isNotBlank() && !it.videoId.startsWith("radio:") }
+            .onEach { com.example.kilo.spotify.SpotifyPlaceholderResolver.rememberSong(it) }
+            .mapNotNull { song ->
+                val vid = song.videoId.ifBlank { song.id }
+                if (vid.isBlank() || vid.startsWith("radio:")) return@mapNotNull null
+                if (com.example.kilo.spotify.SpotifyPlaceholderResolver.isSpotifyPlaceholderId(vid)) {
+                    val cachedYtId = com.example.kilo.spotify.SpotifyPlaceholderResolver.getCachedYouTubeId(context, vid)
+                        ?: return@mapNotNull null
+                    song.copy(videoId = cachedYtId)
+                } else if (com.example.kilo.spotify.SpotifyPlaceholderResolver.isNonYouTubeId(vid)) {
+                    null
+                } else {
+                    song
+                }
+            }
             .distinctBy { it.videoId.ifBlank { it.id } }
             .take(limit)
             .toList()

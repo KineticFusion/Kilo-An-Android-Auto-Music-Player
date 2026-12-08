@@ -93,6 +93,7 @@ data class SpotifyTrack(
     val explicit: Boolean = false,
     val popularity: Int = 0,
     val previewUrl: String? = null,
+    val externalIds: Map<String, String> = emptyMap(),
     val externalUrls: Map<String, String> = emptyMap(),
     val images: List<SpotifyImage> = emptyList(),
     val isPlayable: Boolean = true,

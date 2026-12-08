@@ -155,13 +155,36 @@ object HybridSourceRegistry {
     }
 
     /**
+     * Spotify token interceptor for capturing Bearer tokens from WebView authentication flow.
+     * Shared instance accessible from both app-level WebView and streaming modules.
+     */
+    private var tokenInterceptor: SpotifyTokenInterceptor? = null
+    fun getTokenInterceptor(): SpotifyTokenInterceptor = tokenInterceptor ?: SpotifyTokenInterceptor().also { tokenInterceptor = it }
+
+    /**
+     * Sets the token interceptor instance (called from app module during WebView setup).
+     */
+    fun setTokenInterceptor(interceptor: SpotifyTokenInterceptor) {
+        tokenInterceptor = interceptor
+    }
+
+    /**
      * Gets a valid Spotify web access token, refreshing it if expired.
-     * Uses the open.spotify.com/get_access_token endpoint with the stored cookie.
+     * Uses intercepted tokens from WebView authentication flow first,
+     * then falls back to stored session data.
      */
     suspend fun ensureValidSpotifyWebToken(context: Context): String? = withContext(Dispatchers.IO) {
         val appCtx = context.applicationContext
+
+        // First, try to get intercepted token from WebView auth (captured during login flow)
+        val interceptedToken = getTokenInterceptor().getCapturedToken()
+        if (interceptedToken != null) {
+            Log.d("KiloHybridRegistry", "Using intercepted token from WebView auth flow")
+            return@withContext interceptedToken
+        }
+
+        // Try to get from saved session
         val prefs = appCtx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val cookie = prefs.getString(KEY_SPOTIFY_COOKIE, null)?.let(::decrypt).orEmpty()
         val savedToken = prefs.getString(KEY_SPOTIFY_WEB_TOKEN, null)?.let(::decrypt).orEmpty()
         val savedExpiry = prefs.getLong(KEY_SPOTIFY_TOKEN_EXPIRY, 0L)
 
@@ -171,77 +194,9 @@ object HybridSourceRegistry {
             return@withContext savedToken
         }
 
-        // Refresh token using cookie (fall back to WebView CookieManager if prefs are empty)
-        val effectiveCookie = cookie.ifBlank {
-            runCatching {
-                android.webkit.CookieManager.getInstance()
-                    .getCookie("https://open.spotify.com/")
-                    .orEmpty()
-                    .split(';')
-                    .map { it.trim() }
-                    .firstOrNull { it.startsWith("sp_dc=") && it.length > 6 }
-                    .orEmpty()
-            }.getOrDefault("")
-        }
-        if (effectiveCookie.isBlank()) {
-            Log.w("KiloHybridRegistry", "No Spotify cookie available for token refresh")
-            return@withContext null
-        }
-        Log.d("KiloHybridRegistry", "Refreshing Spotify token... cookie length: ${effectiveCookie.length}, starts with sp_dc: ${effectiveCookie.startsWith("sp_dc=")}")
-
-        runCatching {
-            val url = "https://open.spotify.com/get_access_token?reason=transport&productType=web_player"
-            Log.d("KiloHybridRegistry", "Token refresh URL: $url")
-            val conn = (URL(url)
-                .openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 10000
-                readTimeout = 10000
-                setRequestProperty("Accept", "application/json, text/plain, */*")
-                setRequestProperty("Accept-Language", "en-US,en;q=0.9")
-                setRequestProperty("Accept-Encoding", "gzip, deflate, br")
-                setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14; Pixel 7 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36")
-                setRequestProperty("Cookie", effectiveCookie)
-                setRequestProperty("Referer", "https://open.spotify.com/")
-                setRequestProperty("Origin", "https://open.spotify.com")
-                setRequestProperty("Sec-Fetch-Dest", "empty")
-                setRequestProperty("Sec-Fetch-Mode", "cors")
-                setRequestProperty("Sec-Fetch-Site", "same-origin")
-                setRequestProperty("Sec-Ch-Ua", "\"Google Chrome\";v=\"131\", \"Chromium\";v=\"131\", \"Not_A Brand\";v=\"24\"")
-                setRequestProperty("Sec-Ch-Ua-Mobile", "?1")
-                setRequestProperty("Sec-Ch-Ua-Platform", "\"Android\"")
-                setRequestProperty("DNT", "1")
-                setRequestProperty("Connection", "keep-alive")
-            }
-
-            val responseCode = conn.responseCode
-            val responseBody = if (responseCode in 200..299) {
-                conn.inputStream.bufferedReader().use { it.readText() }
-            } else {
-                conn.errorStream?.bufferedReader()?.readText() ?: ""
-            }
-
-            Log.d("KiloHybridRegistry", "Token refresh response: $responseCode - ${responseBody.take(500)}")
-
-            if (responseCode !in 200..299) {
-                Log.w("KiloHybridRegistry", "Failed to refresh Spotify token: HTTP $responseCode - $responseBody")
-                return@runCatching null
-            }
-
-            val json = JSONObject(responseBody)
-            val token = json.optString("accessToken")
-            val expiry = json.optLong("accessTokenExpirationTimestampMs", System.currentTimeMillis() + 1800_000L)
-
-            Log.d("KiloHybridRegistry", "Token refresh success: token length=${token.length}, expiry=${expiry}")
-
-            if (token.isNotBlank()) {
-                saveSpotifyWebSession(appCtx, cookie, token, expiry)
-                token
-            } else {
-                Log.w("KiloHybridRegistry", "Token refresh returned empty accessToken")
-                null
-            }
-        }.getOrNull()
+        // Return null - let the app trigger re-authentication
+        Log.w("KiloHybridRegistry", "No valid Spotify token available - need to trigger WebView login")
+        return@withContext null
     }
 
     /**
@@ -797,6 +752,16 @@ class SpotifyCatalogBridgeProvider(
     }
 
     private fun getAccessToken(): String? {
+        // First, try to get intercepted token from WebView auth (captured during login flow)
+        val interceptedToken = HybridSourceRegistry.getTokenInterceptor().getCapturedToken()
+        if (interceptedToken != null) {
+            Log.d("KiloSpotifyBridge", "Using intercepted token from WebView auth flow")
+            cachedAccessToken = interceptedToken
+            tokenExpiresAtMs = System.currentTimeMillis() + SpotifyTokenInterceptor.TOKEN_VALIDITY_BUFFER_MS
+            return interceptedToken
+        }
+
+        // Try to get from saved session
         val (cookie, savedToken, savedExpiry) = HybridSourceRegistry.getSpotifyWebSession(appContext)
         if (savedToken.isNotBlank() && System.currentTimeMillis() < savedExpiry - 15_000L) {
             Log.d("KiloSpotifyBridge", "Using cached Spotify token (expires in ${(savedExpiry - System.currentTimeMillis()) / 1000}s)")
@@ -805,46 +770,10 @@ class SpotifyCatalogBridgeProvider(
         if (cachedAccessToken.isNotBlank() && System.currentTimeMillis() < tokenExpiresAtMs - 15_000L) {
             return cachedAccessToken
         }
-        Log.d("KiloSpotifyBridge", "Refreshing Spotify token... cookie length: ${cookie.length}, starts with sp_dc: ${cookie.startsWith("sp_dc=")}")
-        return runCatching {
-            val conn = (URL("https://open.spotify.com/get_access_token?reason=transport&productType=web_player")
-                .openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 5000
-                readTimeout = 5000
-                setRequestProperty("Accept", "application/json")
-                setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36")
-                setRequestProperty("Referer", "https://open.spotify.com/")
-                setRequestProperty("Origin", "https://open.spotify.com")
-                if (cookie.isNotBlank()) setRequestProperty("Cookie", cookie)
-            }
 
-            val responseCode = conn.responseCode
-            val responseBody = if (responseCode in 200..299) {
-                conn.inputStream.bufferedReader().use { it.readText() }
-            } else {
-                conn.errorStream?.bufferedReader()?.readText() ?: ""
-            }
-
-            Log.d("KiloSpotifyBridge", "Token refresh response: $responseCode - ${responseBody.take(500)}")
-
-            if (responseCode !in 200..299) return@runCatching null
-            val json = JSONObject(responseBody)
-            val token = json.optString("accessToken")
-            val expiry = json.optLong("accessTokenExpirationTimestampMs", System.currentTimeMillis() + 1800_000L)
-
-            Log.d("KiloSpotifyBridge", "Token refresh success: token length=${token.length}, expiry=${expiry}")
-
-            if (token.isNotBlank()) {
-                cachedAccessToken = token
-                tokenExpiresAtMs = expiry
-                HybridSourceRegistry.saveSpotifyWebSession(appContext, cookie, token, expiry)
-                token
-            } else {
-                Log.w("KiloSpotifyBridge", "Token refresh returned empty accessToken")
-                null
-            }
-        }.getOrNull()
+        // No valid token available - need to trigger re-authentication
+        Log.w("KiloSpotifyBridge", "No valid Spotify token available - need to trigger WebView login")
+        return null
     }
 }
 

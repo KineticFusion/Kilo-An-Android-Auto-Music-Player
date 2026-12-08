@@ -33,6 +33,7 @@ enum class ScreenNav {
     ABOUT_UPDATES,
     ANDROID_AUTO_SETTINGS,
     PLAYER_STYLES,
+    MOTION_STUDIO,
     EQUALIZER,
     SOURCES,
     V2_ROADMAP,
@@ -94,6 +95,7 @@ object TabNavigation {
         ScreenNav.ABOUT_UPDATES,
         ScreenNav.ANDROID_AUTO_SETTINGS,
         ScreenNav.PLAYER_STYLES,
+        ScreenNav.MOTION_STUDIO,
         ScreenNav.EQUALIZER,
         ScreenNav.SOURCES,
         ScreenNav.V2_ROADMAP,
@@ -142,6 +144,7 @@ object TabNavigation {
         ScreenNav.ABOUT_UPDATES,
         ScreenNav.ANDROID_AUTO_SETTINGS,
         ScreenNav.PLAYER_STYLES,
+        ScreenNav.MOTION_STUDIO,
         ScreenNav.EQUALIZER,
         ScreenNav.SOURCES,
         ScreenNav.V2_ROADMAP

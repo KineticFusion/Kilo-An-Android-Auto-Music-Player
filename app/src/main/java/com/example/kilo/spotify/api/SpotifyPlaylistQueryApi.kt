@@ -2,7 +2,6 @@ package com.example.kilo.spotify.api
 
 import com.example.kilo.spotify.SpotifyException
 import com.example.kilo.spotify.SpotifyGraphqlClient
-import com.example.kilo.spotify.parser.SpotifyParsers
 import com.example.kilo.spotify.arr
 import com.example.kilo.spotify.bool
 import com.example.kilo.spotify.int
@@ -12,7 +11,10 @@ import com.example.kilo.spotify.map
 import com.example.kilo.spotify.filter
 import com.example.kilo.spotify.firstOrNull
 import com.example.kilo.spotify.jsonObject as jsonObjectExt
-import com.example.kilo.spotify.models.*
+import com.example.kilo.spotify.models.SpotifyImage
+import com.example.kilo.spotify.models.SpotifyPaging
+import com.example.kilo.spotify.models.SpotifyPlaylist
+import com.example.kilo.spotify.models.SpotifyPlaylistTrack
 import com.example.kilo.spotify.net.SpotifyGqlExecutor
 import com.example.kilo.spotify.obj
 import com.example.kilo.spotify.str
@@ -20,6 +22,7 @@ import com.example.kilo.spotify.j
 import com.example.kilo.spotify.toJsonPrimitive
 import com.example.kilo.spotify.toJsonPrimitiveOrNull
 import com.example.kilo.spotify.toOrgJsonObject
+import com.example.kilo.spotify.parser.SpotifyParsers
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.buildJsonObject
@@ -123,7 +126,7 @@ class SpotifyPlaylistQueryApi(private val graphqlClient: SpotifyGraphqlClient) {
         folderUri: String? = null,
         limit: Int = 50,
         offset: Int = 0,
-    ): Result<SpotifyPaging<SpotifyLibraryItem>> =
+    ): Result<SpotifyPaging<com.example.kilo.spotify.models.SpotifyLibraryItem>> =
         runCatching {
             val vars =
                 buildJsonObject {
@@ -183,7 +186,7 @@ class SpotifyPlaylistQueryApi(private val graphqlClient: SpotifyGraphqlClient) {
                             val collaborative = data.bool("collaborative") ?: false
                             val description = data.str("description") ?: ""
                             val trackCount = data.obj("tracksV2")?.int("totalCount") ?: 0
-                            SpotifyLibraryItem.Playlist(
+                            com.example.kilo.spotify.models.SpotifyLibraryItem.Playlist(
                                 id = id,
                                 name = name,
                                 images = images,
@@ -197,7 +200,7 @@ class SpotifyPlaylistQueryApi(private val graphqlClient: SpotifyGraphqlClient) {
                             )
                         }
                         typeName.contains("Folder", ignoreCase = true) -> {
-                            SpotifyLibraryItem.Folder(
+                            com.example.kilo.spotify.models.SpotifyLibraryItem.Folder(
                                 id = id,
                                 name = name,
                                 uri = uri,
@@ -207,7 +210,7 @@ class SpotifyPlaylistQueryApi(private val graphqlClient: SpotifyGraphqlClient) {
                         typeName.contains("Artist", ignoreCase = true) -> {
                             val artistUri = wrapper.str("_uri") ?: data.str("uri") ?: return@mapNotNull null
                             val artistId = artistUri.substringAfterLast(":")
-                            SpotifyLibraryItem.Artist(
+                            com.example.kilo.spotify.models.SpotifyLibraryItem.Artist(
                                 id = artistId,
                                 name = name,
                                 images = images,
@@ -217,7 +220,7 @@ class SpotifyPlaylistQueryApi(private val graphqlClient: SpotifyGraphqlClient) {
                         typeName.contains("Album", ignoreCase = true) -> {
                             val albumUri = wrapper.str("_uri") ?: data.str("uri") ?: return@mapNotNull null
                             val albumId = albumUri.substringAfterLast(":")
-                            SpotifyLibraryItem.Album(
+                            com.example.kilo.spotify.models.SpotifyLibraryItem.Album(
                                 id = albumId,
                                 name = name,
                                 images = images,

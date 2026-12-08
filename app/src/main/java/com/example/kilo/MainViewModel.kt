@@ -115,8 +115,9 @@ import org.schabi.newpipe.extractor.stream.DeliveryMethod
 import org.schabi.newpipe.extractor.stream.StreamInfo as NPStreamInfo
 import android.os.SystemClock
 import java.util.Calendar
-import kotlin.system.exitProcess
+import com.example.kilo.spotify.SpotifyZipImportData
 import java.io.File
+import kotlin.system.exitProcess
 import java.io.FileOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -203,7 +204,6 @@ import com.example.kilo.spotify.SpotifyPrivacyZipParser
 import com.example.kilo.spotify.SpotifySyncProgress
 import com.example.kilo.spotify.SpotifyTrackMatcher
 import com.example.kilo.spotify.SpotifyWebViewBridge
-import com.example.kilo.spotify.SpotifyZipImportData
 import com.example.kilo.streaming.FastStream
 import com.example.kilo.streaming.ChunkedDownloader
 import kotlinx.coroutines.Job
@@ -2566,6 +2566,13 @@ return
 playSongFromShelf(tracks.first(), tracks, "phone_playlist_detail")
 }
 
+fun saveSelectedPlaylistDetailToLibrary() {
+val detail = _state.value.selectedPlaylistDetail ?: return
+if (detail.songs.isEmpty()) return
+val cleanId = detail.id.removePrefix("youtube-").ifBlank { detail.id }
+saveOfficialPlaylistToLibrary(cleanId, detail.name, detail.songs, detail.coverUrl)
+}
+
 fun smartShuffleSelectedPlaylistDetail() {
 val snapshot = _state.value
 val detail = snapshot.selectedPlaylistDetail ?: return
@@ -4080,47 +4087,14 @@ Toast.makeText(app, "Connect to your car to launch VYBE on Android Auto.", Toast
 }
 
 private suspend fun fetchVideoStream(videoId: String): VideoStreamInfo? = withContext(Dispatchers.IO) {
-val chromeUa = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
-runCatching {
-val info = NPStreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$videoId")
-val hls = info.hlsUrl?.takeIf { it.startsWith("http") }
-val allVideos = (info.videoStreams + info.videoOnlyStreams)
-    .filter { it.isUrl && !it.content.isNullOrBlank() }
-
-val muxed = info.videoStreams
-    .filter { it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && it.isUrl && !it.content.isNullOrBlank() }
-    .maxByOrNull { it.height }
-val muxedUrl = muxed?.content?.takeIf { it.isNotBlank() }
-if (muxedUrl != null) {
-    return@runCatching VideoStreamInfo(muxedUrl, null, chromeUa, null)
-}
-
-val bestVideo = allVideos
-    .filter { it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
-    .filter { it.height <= 1080 }
-    .maxByOrNull { it.height }
-val bestAudio = info.audioStreams
-    .filter { it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && it.isUrl && !it.content.isNullOrBlank() }
-    .maxByOrNull { it.averageBitrate }
-val bestVideoUrl = bestVideo?.content?.takeIf { it.isNotBlank() }
-val bestAudioUrl = bestAudio?.content?.takeIf { it.isNotBlank() }
-if (bestVideoUrl != null && bestAudioUrl != null) {
-    return@runCatching VideoStreamInfo(bestVideoUrl, bestAudioUrl, chromeUa, null)
-}
-
-val dashVideo = allVideos.firstOrNull {
-    it.deliveryMethod == DeliveryMethod.DASH && it.manifestUrl?.startsWith("http") == true
-}
-val dashManifestUrl = dashVideo?.manifestUrl?.takeIf { it.isNotBlank() }
-if (dashManifestUrl != null) {
-    return@runCatching VideoStreamInfo("", null, chromeUa, dashManifestUrl)
-}
-
-if (hls != null) {
-    return@runCatching VideoStreamInfo(hls, null, chromeUa, null)
-}
-null
-}.getOrNull()
+    val app = getApplication<Application>()
+    val effectiveId = if (com.example.kilo.spotify.SpotifyPlaceholderResolver.isSpotifyPlaceholderId(videoId)) {
+        com.example.kilo.spotify.SpotifyPlaceholderResolver.resolveToYouTubeVideoId(app, videoId)
+            ?: return@withContext null
+    } else {
+        videoId
+    }
+    YtRepo.fetchVideoStreamInfo(effectiveId)
 }
 
 fun toggleVideoMode() {
@@ -4154,15 +4128,22 @@ _state.value = _state.value.copy(videoMode = false, isLoadingStream = false)
 Toast.makeText(getApplication(), "Video stream unavailable for this track", Toast.LENGTH_SHORT).show()
 return@launch
 }
+val isWebStream = stream.videoUrl.contains("c=WEB", ignoreCase = true) ||
+    stream.userAgent.contains("Firefox", ignoreCase = true) ||
+    stream.userAgent.contains("Chrome", ignoreCase = true)
 val dataSourceFactory = DefaultHttpDataSource.Factory()
 .setUserAgent(stream.userAgent)
 .setAllowCrossProtocolRedirects(true)
-.setDefaultRequestProperties(
-    mapOf(
-        "Referer" to "https://www.youtube.com/",
-        "Origin" to "https://www.youtube.com"
-    )
-)
+.apply {
+    if (isWebStream) {
+        setDefaultRequestProperties(
+            mapOf(
+                "Referer" to "https://www.youtube.com/",
+                "Origin" to "https://www.youtube.com"
+            )
+        )
+    }
+}
 val mediaFactory = ProgressiveMediaSource.Factory(dataSourceFactory)
 val songItem = song.toMediaItem()
 val source = stream.dashManifestUrl?.let { manifestUrl ->
@@ -4823,10 +4804,10 @@ fun onSpotifyAuthenticated(accessToken: String? = null) {
             Log.d("KiloSpotify", "Starting Spotify library and playlist sync on viewModelScope...")
             val spotifyAuth = com.example.kilo.spotify.SpotifyAuth(app)
             val token = accessToken ?: spotifyAuth.getAccessToken()
+
+            // Use waterfall extraction - if token is blank, still try embedded data, OAuth, cache, etc.
             if (token.isNullOrBlank()) {
-                Log.e("KiloSpotify", "Spotify import failed: accessToken is empty")
-                _spotifySyncStatus.value = "Spotify import failed: Access token is empty. Please sign in again."
-                return@launch
+                Log.d("KiloSpotify", "No access token available, falling through to waterfall extraction")
             }
 
             _spotifySyncStatus.value = "Spotify connected — fetching your playlists & Liked Songs..."
@@ -5002,12 +4983,42 @@ spotifyStatus = "Signed out • Tap to sign in again"
 fun toggleDownloadWifiOnly(enabled: Boolean) { _state.value = _state.value.copy(downloadWifiOnly = enabled) }
 
 fun setSkin(skin: SkinTheme) {
-preferences.edit().putInt("active_skin", skin.ordinal).apply()
-val customizations = if (skin.glassLocked) {
-preferences.edit().putBoolean("ui_glassPanels", true).apply()
-_state.value.uiCustomizations + ("glassPanels" to true)
-} else _state.value.uiCustomizations
-_state.value = _state.value.copy(activeSkin = skin, uiCustomizations = customizations)
+    preferences.edit().putInt("active_skin", skin.ordinal).apply()
+    val layoutPreset = when (skin.layoutFamily) {
+        0 -> "balanced"
+        1 -> "compact"
+        2 -> "discovery"
+        3 -> "editorial"
+        4 -> "quick"
+        5 -> "compact"
+        6 -> "library"
+        else -> "editorial"
+    }
+    val frostMode = if (skin.glassStyle) 2 else if (skin.layoutFamily in listOf(3, 7)) 1 else 0
+    val cornerPreset = when {
+        skin.cardRadius <= 6 -> 2 // Sharp
+        skin.cardRadius >= 24 -> 0 // Soft
+        else -> 1 // Balanced
+    }
+    val compact = skin.layoutFamily in listOf(1, 5, 7)
+    preferences.edit()
+        .putString("home_layout_id", layoutPreset)
+        .putInt("theme_frost_mode", frostMode)
+        .putInt("theme_corner_preset", cornerPreset)
+        .putBoolean("theme_compact_density", compact)
+        .apply()
+    val customizations = if (skin.glassLocked) {
+        preferences.edit().putBoolean("ui_glassPanels", true).apply()
+        _state.value.uiCustomizations + ("glassPanels" to true)
+    } else _state.value.uiCustomizations
+    _state.value = _state.value.copy(
+        activeSkin = skin,
+        uiCustomizations = customizations,
+        homeLayoutId = layoutPreset,
+        themeFrostMode = frostMode,
+        themeCornerPreset = cornerPreset,
+        themeCompactDensity = compact
+    )
 }
 
 fun setAppTheme(themeId: String) {
@@ -6292,29 +6303,127 @@ val spotifySyncProgress: StateFlow<SpotifySyncProgress> = _spotifySyncProgress.a
 private val _lastImportedSpotifyPlaylistId = MutableStateFlow<String?>(null)
 val lastImportedSpotifyPlaylistId: StateFlow<String?> = _lastImportedSpotifyPlaylistId.asStateFlow()
 
-    fun syncSpotifyLibraryInBackground() {
+private fun loadSpotifyLibrarySnapshot(): SpotifyZipImportData? {
+    return try {
+        val file = File(getApplication<Application>().filesDir, "spotify_library_snapshot.json")
+        if (file.exists()) {
+            val json = org.json.JSONObject(file.readText())
+            SpotifyZipImportData(
+                likedTracks = json.optJSONArray("likedTracks")?.let { arr ->
+                    (0 until arr.length()).mapNotNull { i ->
+                        arr.optJSONObject(i)?.let { obj ->
+                            com.example.kilo.spotify.SpotifyImportTrack(
+                                title = obj.optString("title"),
+                                artist = obj.optString("artist"),
+                                album = obj.optString("album"),
+                                durationMs = obj.optLong("durationMs"),
+                                coverUrl = obj.optString("coverUrl"),
+                                spotifyId = obj.optString("spotifyId")
+                            )
+                        }
+                    }
+                } ?: emptyList(),
+                playlists = json.optJSONArray("playlists")?.let { arr ->
+                    (0 until arr.length()).mapNotNull { i ->
+                        arr.optJSONObject(i)?.let { plObj ->
+                            com.example.kilo.spotify.SpotifyImportPlaylist(
+                                id = plObj.optString("id"),
+                                name = plObj.optString("name"),
+                                tracks = plObj.optJSONArray("tracks")?.let { trArr ->
+                                    (0 until trArr.length()).mapNotNull { j ->
+                                        trArr.optJSONObject(j)?.let { tr ->
+                                            com.example.kilo.spotify.SpotifyImportTrack(
+                                                title = tr.optString("title"),
+                                                artist = tr.optString("artist"),
+                                                album = tr.optString("album"),
+                                                durationMs = tr.optLong("durationMs"),
+                                                coverUrl = tr.optString("coverUrl"),
+                                                spotifyId = tr.optString("spotifyId")
+                                            )
+                                        }
+                                    }
+                                } ?: emptyList()
+                            )
+                        }
+                    }
+                } ?: emptyList(),
+                followedArtists = json.optJSONArray("followedArtists")?.let { arr ->
+                    (0 until arr.length()).mapNotNull { I -> arr.optString(I) }
+                } ?: emptyList(),
+                historyEvents = emptyList(),
+                foundSpotifyJson = json.optBoolean("foundSpotifyJson", false)
+            )
+        } else {
+            null
+        }
+    } catch (e: Exception) {
+        Log.e("KiloSpotifyImport", "Failed to load snapshot", e)
+        null
+    }
+}
+
+private fun saveSpotifyLibrarySnapshot(data: SpotifyZipImportData) {
+    try {
+        val file = File(getApplication<Application>().filesDir, "spotify_library_snapshot.json")
+        val json = org.json.JSONObject()
+            .put("likedTracks", org.json.JSONArray(data.likedTracks.map { track ->
+                org.json.JSONObject()
+                    .put("title", track.title)
+                    .put("artist", track.artist)
+                    .put("album", track.album)
+                    .put("durationMs", track.durationMs)
+                    .put("coverUrl", track.coverUrl)
+                    .put("spotifyId", track.spotifyId)
+            }))
+            .put("playlists", org.json.JSONArray(data.playlists.map { pl ->
+                org.json.JSONObject()
+                    .put("id", pl.id)
+                    .put("name", pl.name)
+                    .put("tracks", org.json.JSONArray(pl.tracks.map { track ->
+                        org.json.JSONObject()
+                            .put("title", track.title)
+                            .put("artist", track.artist)
+                            .put("album", track.album)
+                            .put("durationMs", track.durationMs)
+                            .put("coverUrl", track.coverUrl)
+                            .put("spotifyId", track.spotifyId)
+                    }))
+            }))
+            .put("followedArtists", org.json.JSONArray(data.followedArtists))
+            .put("foundSpotifyJson", data.foundSpotifyJson)
+        file.writeText(json.toString(2))
+    } catch (e: Exception) {
+        Log.e("KiloSpotifyImport", "Failed to save snapshot", e)
+    }
+}
+
+fun syncSpotifyLibraryInBackground() {
         if (spotifySyncJob?.isActive == true) return
         val app = getApplication<Application>()
         spotifySyncJob = viewModelScope.launch(Dispatchers.IO) {
             try {
                 val initial = SpotifySyncProgress(
                     isSyncing = true,
-                    mode = "WebView",
+                    mode = "Web/API",
+                    progress = 0f,
                     currentLabel = "Fetching Spotify library\u2026"
                 )
                 _spotifySyncProgress.value = initial
                 _state.value = _state.value.copy(spotifySyncProgress = initial)
 
-                // Ensure HybridSourceRegistry is hydrated with a fresh SessionWeb token before API calls
+                // 3.6.0 Pathfinder v2 + 3-Tier Auth (HTML Bootstrap -> TOTP -> Hidden WebView)
                 val freshToken = com.example.kilo.spotify.SpotifyAuth(app).getAccessToken().orEmpty()
 
-                val liked = mutableListOf<SpotifyImportTrack>()
-                var offset = 0
-                while (offset < 1000) {
-                    val page = SpotifyApiClient.getLikedTracks(app, limit = 50, offset = offset).orEmpty()
-                    if (page.isEmpty()) break
-                    page.forEach { tr ->
-                        liked += SpotifyImportTrack(
+                var finalData: SpotifyZipImportData? = null
+                var modeUsed = "Pathfinder"
+
+                if (freshToken.isNotBlank()) {
+                    _spotifySyncProgress.value = _spotifySyncProgress.value.copy(
+                        currentLabel = "Fetching liked songs & playlists\u2026",
+                        progress = 0.1f
+                    )
+                    val liked = SpotifyApiClient.getLikedTracks(app, limit = 500, offset = 0).orEmpty().map { tr ->
+                        SpotifyImportTrack(
                             title = tr.name,
                             artist = tr.artists.joinToString(", ") { it.name },
                             album = tr.album?.name.orEmpty(),
@@ -6323,80 +6432,126 @@ val lastImportedSpotifyPlaylistId: StateFlow<String?> = _lastImportedSpotifyPlay
                             spotifyId = tr.id
                         )
                     }
-                    if (page.size < 50) break
-                    offset += 50
-                }
-
-                val playlists = mutableListOf<SpotifyImportPlaylist>()
-                var plOffset = 0
-                while (plOffset < 200) {
-                    val plPage = SpotifyApiClient.getUserPlaylists(app, limit = 50, offset = plOffset).orEmpty()
-                    if (plPage.isEmpty()) break
-                    plPage.forEach { pl ->
-                        val plTracks = mutableListOf<SpotifyImportTrack>()
-                        var trOffset = 0
-                        while (trOffset < 1000) {
-                            val trPage = SpotifyApiClient.getPlaylistTracks(app, pl.id, limit = 100, offset = trOffset).orEmpty()
-                            if (trPage.isEmpty()) break
-                            trPage.forEach { tr ->
-                                plTracks += SpotifyImportTrack(
-                                    title = tr.name,
-                                    artist = tr.artists.joinToString(", ") { it.name },
-                                    album = tr.album?.name.orEmpty(),
-                                    durationMs = tr.durationMs,
-                                    coverUrl = tr.album?.images?.firstOrNull()?.url.orEmpty(),
-                                    spotifyId = tr.id
-                                )
-                            }
-                            if (trPage.size < 100) break
-                            trOffset += 100
+                    val playlists = SpotifyApiClient.getUserPlaylists(app, limit = 200, offset = 0).orEmpty().mapNotNull { pl ->
+                        val plTracks = SpotifyApiClient.fetchPlaylistAllPages(app, pl.id).orEmpty().map { tr ->
+                            SpotifyImportTrack(
+                                title = tr.name,
+                                artist = tr.artists.joinToString(", ") { it.name },
+                                album = tr.album?.name.orEmpty(),
+                                durationMs = tr.durationMs,
+                                coverUrl = tr.album?.images?.firstOrNull()?.url.orEmpty(),
+                                spotifyId = tr.id
+                            )
                         }
-                        if (plTracks.isNotEmpty()) {
-                            playlists += SpotifyImportPlaylist("sp_web_${pl.id}", pl.name, plTracks)
-                        }
+                        if (plTracks.isNotEmpty()) SpotifyImportPlaylist("sp_web_${pl.id}", pl.name, plTracks) else null
                     }
-                    if (plPage.size < 50) break
-                    plOffset += 50
-                }
-
-                val finalData = if (liked.isEmpty() && playlists.isEmpty()) {
-                    val fallbackToken = freshToken.ifBlank {
-                        com.example.kilo.spotify.SpotifyAuth(app).getAccessToken().orEmpty()
-                    }
-                    if (fallbackToken.isNotBlank()) {
-                        com.example.kilo.spotify.SpotifyWebLibraryFetcher.fetchWithToken(fallbackToken)
+                    finalData = if (liked.isNotEmpty() || playlists.isNotEmpty()) {
+                        SpotifyZipImportData(liked, playlists, emptyList(), emptyList())
                     } else {
-                        SpotifyZipImportData(emptyList(), emptyList(), emptyList(), emptyList())
+                        modeUsed = "API"
+                        com.example.kilo.spotify.SpotifyWebLibraryFetcher.fetchWithToken(freshToken)
                     }
-                } else {
-                    SpotifyZipImportData(liked, playlists, emptyList(), emptyList())
                 }
 
-                if (finalData.likedTracks.isEmpty() && finalData.playlists.isEmpty()) {
-                    val emptyStatus = SpotifySyncProgress(
-                        isSyncing = false,
-                        mode = "WebView",
-                        currentLabel = "No Spotify tracks found \u2014 try Data ZIP"
+                // Tier 1: Always try tokenless public embed scraping for user's library
+                // This catches public playlists, albums, and the user's own public library
+                if (finalData == null || (finalData.likedTracks.isEmpty() && finalData.playlists.isEmpty())) {
+                    _spotifySyncProgress.value = _spotifySyncProgress.value.copy(
+                        currentLabel = "Checking public embeds\u2026",
+                        progress = if (freshToken.isNotBlank()) 0.25f else 0.15f
                     )
-                    _spotifySyncProgress.value = emptyStatus
-                    _state.value = _state.value.copy(spotifySyncProgress = emptyStatus)
+
+                    // Fetch public user library via embed-based extraction
+                    // This uses the user's Spotify URI if available or tries common public endpoints
+                    val userUri = _state.value.spotifyUserUri ?: ""
+                    if (userUri.isNotBlank()) {
+                        val embedData = com.example.kilo.spotify.SpotifyLinkImporter.fetch(userUri)
+                        if (embedData != null && (embedData.likedTracks.isNotEmpty() || embedData.playlists.isNotEmpty())) {
+                            modeUsed = "Embed"
+                            finalData = finalData?.let { existing ->
+                                // Merge: keep existing as primary source, add embed data
+                                SpotifyZipImportData(
+                                    likedTracks = existing.likedTracks + embedData.likedTracks,
+                                    playlists = existing.playlists + embedData.playlists,
+                                    followedArtists = existing.followedArtists + embedData.followedArtists,
+                                    historyEvents = existing.historyEvents + embedData.historyEvents,
+                                    foundSpotifyJson = true
+                                )
+                            } ?: embedData
+                        }
+                    }
+                }
+
+                // Tier 2: Try OAuth custom flow if we have client ID configured
+                if (finalData == null || (finalData?.likedTracks?.isEmpty() == true && finalData?.playlists?.isEmpty() == true)) {
+                    _spotifySyncProgress.value = _spotifySyncProgress.value.copy(
+                        currentLabel = "Checking OAuth library\u2026",
+                        progress = 0.35f
+                    )
+                    val oauthData = com.example.kilo.spotify.SpotifyCustomOAuth.fetchOAuthLibrary(app)
+                    if (oauthData != null && (oauthData.likedTracks.isNotEmpty() || oauthData.playlists.isNotEmpty())) {
+                        modeUsed = "OAuth"
+                        finalData = oauthData
+                    }
+                }
+
+                // Tier 4: Load from cached snapshot/backup (Privacy Export JSON stored locally)
+                if (finalData == null || (finalData.likedTracks.isEmpty() && finalData.playlists.isEmpty())) {
+                    _spotifySyncProgress.value = _spotifySyncProgress.value.copy(
+                        currentLabel = "Checking local cache\u2026",
+                        progress = 0.45f
+                    )
+                    val snapData = loadSpotifyLibrarySnapshot()
+                    if (snapData != null && (snapData.likedTracks.isNotEmpty() || snapData.playlists.isNotEmpty())) {
+                        modeUsed = "Cache"
+                        finalData = snapData
+                    }
+                }
+
+                // Final check: if we still have no data, show helpful status
+                if (finalData == null || (finalData.likedTracks.isEmpty() && finalData.playlists.isEmpty())) {
+                    val noTokenMode = if (freshToken.isBlank()) "Token" else "API"
+                    val fallbackStatus = SpotifySyncProgress(
+                        isSyncing = false,
+                        mode = modeUsed,
+                        progress = 0f,
+                        currentLabel = "No library found \u2014 use Spotify Data ZIP, link import, or check login"
+                    )
+                    _spotifySyncProgress.value = fallbackStatus
+                    _state.value = _state.value.copy(spotifySyncProgress = fallbackStatus)
                     return@launch
                 }
 
                 val foundStatus = SpotifySyncProgress(
                     isSyncing = true,
-                    mode = "WebView",
-                    totalCount = finalData.likedTracks.size + finalData.playlists.sumOf { it.tracks.size },
-                    currentLabel = "Found ${finalData.likedTracks.size} Liked Songs \u00B7 ${finalData.playlists.size} Playlists \u00B7 Matching\u2026"
+                    mode = modeUsed,
+                    progress = 0.5f,
+                    totalCount = finalData!!.likedTracks.size + finalData.playlists.sumOf { it.tracks.size },
+                    matchedCount = 0,
+                    currentLabel = "Found ${finalData.likedTracks.size} Liked Songs \u00B7 ${finalData.playlists.size} Playlists \u2026"
                 )
                 _spotifySyncProgress.value = foundStatus
                 _state.value = _state.value.copy(spotifySyncProgress = foundStatus)
 
-                runSpotifyMatchPipeline(mode = "WebView", data = finalData)
+                runSpotifyMatchPipeline(mode = modeUsed, data = finalData)
+
+                // Save successful fetch as snapshot for future fallback
+                if (modeUsed != "Cache") {
+                    saveSpotifyLibrarySnapshot(finalData)
+                }
+
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.w("KiloSpotifyImport", "Background Spotify sync failed", e)
+                val errorStatus = SpotifySyncProgress(
+                    isSyncing = false,
+                    mode = "Error",
+                    progress = 0f,
+                    currentLabel = "Sync failed: ${e.message?.takeIf { it.isNotBlank() } ?: "Unknown error"}"
+                )
+                _spotifySyncProgress.value = errorStatus
+                _state.value = _state.value.copy(spotifySyncProgress = errorStatus)
             } finally {
                 val finished = _spotifySyncProgress.value.copy(isSyncing = false)
                 _spotifySyncProgress.value = finished
@@ -6599,9 +6754,11 @@ _state.value = _state.value.copy(spotifySyncProgress = finished)
         val updatedPlaylists = _state.value.savedPlaylists.toMutableList()
 
         fun publishProgressLocked(label: String) {
+            val progressFloat = if (total > 0) matchedCount.toFloat() / total else 0f
             val progress = SpotifySyncProgress(
                 isSyncing = true,
                 mode = mode,
+                progress = progressFloat,
                 matchedCount = matchedCount,
                 totalCount = total,
                 currentLabel = label,

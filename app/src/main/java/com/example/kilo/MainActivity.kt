@@ -1302,7 +1302,39 @@ enum class SkinTheme(
     SOUNDCLOUD_WAVE("SoundCloud", Color(0xFFE85A16), "A creator-style stream with waveforms and a clean light canvas", 4,
         Color(0xFFFFFEFC), Color(0xFFF8F5F1), Color(0xFFF0ECE7), Color(0xFFFFFFFF), Color(0xFF191716), Color(0xFF77716D), isLight = true, cardRadius = 10),
     KILO_ORIGINAL("KILO Original", Color(0xFF55E7FF), "Neon accents, fluid glass and KILO's own quick discovery flow", 0,
-        Color(0xFF102A39), Color(0xFF11192B), Color(0xFF070B14), Color(0xFF182B3A), Color(0xFFF0FAFF), Color(0xFF9FB7C7), glassStyle = true, cardRadius = 26)
+        Color(0xFF102A39), Color(0xFF11192B), Color(0xFF070B14), Color(0xFF182B3A), Color(0xFFF0FAFF), Color(0xFF9FB7C7), glassStyle = true, cardRadius = 26),
+    TIDAL_MASTER("Tidal Master", Color(0xFF00FFFF), "Pure black studio reference with crisp MQA master badges", 3,
+        Color(0xFF0B0D10), Color(0xFF060708), Color(0xFF020203), Color(0xFF15181E), Color(0xFFFFFFFF), Color(0xFF8E97A4), cardRadius = 6),
+    BANDCAMP_ZINE("Bandcamp Zine", Color(0xFF1DA0C3), "Indie zine paper canvas with square crate-digging grids", 4,
+        Color(0xFFFAF9F6), Color(0xFFF2EFE9), Color(0xFFE8E4DC), Color(0xFFFFFFFF), Color(0xFF1A1918), Color(0xFF6B6862), isLight = true, cardRadius = 4),
+    CYBER_SYNTH("Cyberpunk 2099", Color(0xFFFCEE09), "Sharp brutalist HUD blocks with electric yellow and magenta", 5,
+        Color(0xFF180A1F), Color(0xFF0E0614), Color(0xFF050208), Color(0xFF23112E), Color(0xFFFDF8E1), Color(0xFFBFA8C9), cardRadius = 4),
+    VINYL_LOUNGE("Vinyl Lounge", Color(0xFFE6A15C), "Warm espresso analog deck with circular platter artwork", 6,
+        Color(0xFF261810), Color(0xFF19100B), Color(0xFF0E0906), Color(0xFF332117), Color(0xFFFFF5EB), Color(0xFFCBB19D), cardRadius = 24),
+    NORDIC_MIST("Nordic Mist", Color(0xFF2B6CB0), "Scandinavian minimal light slate with airy zen spacing", 7,
+        Color(0xFFF4F7FA), Color(0xFFEAF0F6), Color(0xFFDFE7F0), Color(0xFFFFFFFF), Color(0xFF17202A), Color(0xFF627284), isLight = true, cardRadius = 16),
+    TOKYO_CITYPOP("Tokyo City Pop", Color(0xFFFF6B9D), "80s neon sunset skyline with wide carousel shelves", 2,
+        Color(0xFF2D1436), Color(0xFF1B102E), Color(0xFF0B0A1A), Color(0xFF371C42), Color(0xFFFFF4FA), Color(0xFFCBB3C8), cardRadius = 18),
+    AURORA_BOREALIS("Aurora Glass", Color(0xFF38F9A5), "Emerald and violet northern lights over frosted glass", 0,
+        Color(0xFF0E292B), Color(0xFF101C2C), Color(0xFF070C16), Color(0xFF173338), Color(0xFFF0FFF9), Color(0xFFA0C4BE), glassStyle = true, glassLocked = true, cardRadius = 28),
+    MONO_INK("Monochrome Ink", Color(0xFFFFFFFF), "Stark high-contrast black and white editorial typography", 5,
+        Color(0xFF121212), Color(0xFF0A0A0A), Color(0xFF000000), Color(0xFF1D1D1D), Color(0xFFFFFFFF), Color(0xFFA0A0A0), cardRadius = 2),
+    SOLAR_FLARE("Solar Flare", Color(0xFFFF8C24), "Volcanic amber and crimson compact rotation tiles", 1,
+        Color(0xFF2E120C), Color(0xFF1D0B08), Color(0xFF0E0504), Color(0xFF3B1811), Color(0xFFFFF5EE), Color(0xFFCFA89A), cardRadius = 14),
+    MINT_BOTANICAL("Mint Botanical", Color(0xFF1B8A5A), "Fresh sage and ivory organic light layout with soft pills", 7,
+        Color(0xFFF5FAF6), Color(0xFFECF4EE), Color(0xFFE0ECE3), Color(0xFFFFFFFF), Color(0xFF16241B), Color(0xFF5E7566), isLight = true, cardRadius = 26),
+    LOFI_CASSETTE("Lo-Fi Cassette", Color(0xFFD97254), "Retro tape-deck cards with warm cream and terracotta", 6,
+        Color(0xFF2B221E), Color(0xFF1F1815), Color(0xFF130E0C), Color(0xFF382C27), Color(0xFFFDF3EA), Color(0xFFC9B4A6), cardRadius = 10),
+    SPACE_ODYSSEY("Deep Space", Color(0xFF7B8CFF), "Cosmic indigo starlight with floating glass capsules", 0,
+        Color(0xFF0E112B), Color(0xFF080A1C), Color(0xFF04050E), Color(0xFF171C40), Color(0xFFF2F4FF), Color(0xFF9EA6CC), glassStyle = true, cardRadius = 32),
+    VELVET_JAZZ("Velvet Jazz", Color(0xFFD4AF37), "Supper-club burgundy and brushed brass editorial layout", 3,
+        Color(0xFF2B0F18), Color(0xFF1C0910), Color(0xFF0E0408), Color(0xFF3A1522), Color(0xFFFFF8EC), Color(0xFFC9B1AC), cardRadius = 20),
+    ARCADE_8BIT("Retro Arcade", Color(0xFF39FF14), "Pixel-sharp neon lime and cobalt arcade cabinet grid", 5,
+        Color(0xFF0D1033), Color(0xFF080A21), Color(0xFF040512), Color(0xFF171C4D), Color(0xFFF4FFF0), Color(0xFF9BB0C9), cardRadius = 2),
+    OCEAN_ABYSS("Ocean Abyss", Color(0xFF2CE6D8), "Bioluminescent teal currents with flowing waveform rows", 4,
+        Color(0xFF07212B), Color(0xFF05151C), Color(0xFF020A0E), Color(0xFF0D2E3B), Color(0xFFEBFBFF), Color(0xFF8FB8C4), cardRadius = 22),
+    ROSE_QUARTZ("Rose Quartz", Color(0xFFE06C9F), "Blush rose-gold translucent glass with soft light surfaces", 0,
+        Color(0xFFFFF7FA), Color(0xFFF9ECF2), Color(0xFFF2E0E8), Color(0xFFFFFFFF), Color(0xFF291820), Color(0xFF7D616E), isLight = true, glassStyle = true, glassLocked = true, cardRadius = 28)
 }
 
 data class ThemeVisualConfig(
@@ -1597,6 +1629,8 @@ data class AppStateModel(
     val selectedSpotifyAlbum: SpotifyAlbumSummary? = null,
     val selectedSpotifyPlaylist: SpotifyPlaylistSummary? = null,
     val sourceMode: String = "both", // "both", "spotify_only", "youtube_only"
+    // Spotify library URL for link import
+    val spotifyUserUri: String? = null,
     // Spotify library (synced from WebView bridge)
     val screenNav: ScreenNav = ScreenNav.HOME,
     val spotifyLibrary: SpotifyLibrary? = null,
@@ -2258,6 +2292,9 @@ fun VybeRootApp(vm: MainViewModel) {
 
         val showFeatureTour by vm.showFeatureTour.collectAsState()
         val tourRegistry = remember { TourAnchorRegistry() }
+        val appContext = LocalContext.current
+        val motionConfig by com.example.kilo.ui.motion.MotionStore.observe(appContext)
+            .collectAsState(initial = com.example.kilo.ui.motion.KiloMotionConfig())
         Box(modifier = Modifier.fillMaxSize()) {
             CompositionLocalProvider(
                 LocalUiCustomizations provides state.uiCustomizations,
@@ -2269,6 +2306,7 @@ fun VybeRootApp(vm: MainViewModel) {
                     cornerPreset = state.themeCornerPreset,
                     compactDensity = state.themeCompactDensity
                 ),
+                com.example.kilo.ui.motion.LocalKiloMotion provides motionConfig,
                 LocalTourAnchorRegistry provides tourRegistry
             ) {
                 VybeMainScaffold(vm)
@@ -2643,9 +2681,8 @@ fun VybeMainScaffold(vm: MainViewModel) {
                                     AnimatedContent(
                                         targetState = state.currentScreen,
                                         transitionSpec = {
-                                            (fadeIn(tween(130, easing = FastOutSlowInEasing)) +
-                                                slideInVertically(tween(160, easing = FastOutSlowInEasing)) { 18 }) togetherWith
-                                                fadeOut(tween(90))
+                                            fadeIn(tween(110, easing = FastOutSlowInEasing)) togetherWith
+                                                fadeOut(tween(70))
                                         },
                                         label = "kiloScreenTab"
                                     ) { screen ->
@@ -2665,6 +2702,10 @@ fun VybeMainScaffold(vm: MainViewModel) {
                                             ScreenNav.ABOUT_UPDATES -> AboutUpdatesScreen(vm)
                                             ScreenNav.ANDROID_AUTO_SETTINGS -> AndroidAutoSettingsScreen(vm)
                                             ScreenNav.PLAYER_STYLES -> PlayerStylesScreen(vm)
+                                            ScreenNav.MOTION_STUDIO -> com.example.kilo.ui.motion.MotionStudioScreen(
+                                                accent = state.activeSkin.highlight,
+                                                onBack = { vm.setScreen(ScreenNav.APPEARANCE) }
+                                            )
                                             ScreenNav.EQUALIZER -> EqualizerScreen(vm)
                                             ScreenNav.SOURCES -> SourcesScreen(vm)
                                             ScreenNav.V2_ROADMAP -> V2RoadmapScreen(vm)
@@ -3474,9 +3515,10 @@ private fun PrimaryQuickTile(song: SongItemClean, skin: SkinTheme, modifier: Mod
 @Composable
 private fun PrimaryArtworkTile(song: SongItemClean, skin: SkinTheme, family: Int, onClick: () -> Unit) {
     val widths = listOf(168, 148, 164, 204, 142, 182, 164, 136, 158, 152, 198, 180, 206, 188, 156, 176)
-    val width = widths[skin.ordinal].dp
+    val width = widths[skin.ordinal % widths.size].dp
+    val artShape = if (family == 6) CircleShape else primaryCardShape(skin)
     Column(Modifier.width(width).kiloPressScale().clickable { onClick() }) {
-        AsyncImage(song.coverUrl, contentDescription = song.title, modifier = Modifier.fillMaxWidth().height(if (family == 3) 204.dp else 154.dp).clip(primaryCardShape(skin)), contentScale = ContentScale.Crop)
+        AsyncImage(song.coverUrl, contentDescription = song.title, modifier = Modifier.fillMaxWidth().height(if (family == 3) 204.dp else if (family == 6) width else 154.dp).clip(artShape), contentScale = ContentScale.Crop)
         Spacer(Modifier.height(8.dp))
         Text(song.title, color = skin.foreground, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(song.artist, color = skin.foreground.copy(alpha = 0.62f), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -6957,8 +6999,54 @@ private fun ReferenceStyleIdentityPanel(state: AppStateModel, skin: SkinTheme, v
         SkinTheme.SUNSET_GLASS -> Box(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp).height(168.dp).clip(RoundedCornerShape(30.dp)).clickable { vm.playSongFromShelf(tracks.first(), tracks) }) {
             AsyncImage(tracks.first().coverUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alpha = 0.72f)
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.82f)))))
-            Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(15.dp)) { Text("KILO LISTENING SPACE", color = Color.White.copy(alpha = 0.8f), fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp); Text(tracks.first().title, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1); Text(tracks.first().artist, color = Color.White.copy(alpha = 0.78f), fontSize = 11.sp) }
-            Box(Modifier.align(Alignment.TopEnd).padding(10.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.24f)).border(1.dp, Color.White.copy(alpha = 0.42f), CircleShape).padding(horizontal = 11.dp, vertical = 6.dp)) { Text("Explore", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold) }
+            Column(Modifier.align(Alignment.BottomStart).padding(16.dp)) {
+                Text("LIQUID GLASS", color = accent, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.2.sp)
+                Text(tracks.first().title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(tracks.first().artist, color = Color.White.copy(alpha = 0.78f), fontSize = 11.sp, maxLines = 1)
+            }
+        }
+        else -> when (skin.layoutFamily) {
+            5 -> Column(Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                HomeSectionHeading("STUDIO GRID", skin.title, accent)
+                tracks.take(4).chunked(2).forEach { rowTracks ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        rowTracks.forEach { s ->
+                            Column(
+                                Modifier.weight(1f)
+                                    .clip(RoundedCornerShape(skin.cardRadius.dp))
+                                    .background(skin.panel)
+                                    .border(1.5.dp, accent.copy(alpha = 0.5f), RoundedCornerShape(skin.cardRadius.dp))
+                                    .clickable { vm.playSongFromShelf(s, tracks) }
+                                    .padding(10.dp)
+                            ) {
+                                Text(s.title, color = skin.foreground, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(s.artist, color = skin.mutedForeground, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                        if (rowTracks.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+            6 -> Column(Modifier.padding(horizontal = 18.dp)) {
+                val lead = tracks.firstOrNull() ?: INITIAL_TRACKS.first()
+                HomeSectionHeading("ANALOG DECK", "Spinning now", accent)
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(skin.cardRadius.dp)).background(skin.panel).clickable { vm.playSongFromShelf(lead, tracks) }.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    AsyncImage(lead.coverUrl, null, Modifier.size(68.dp).clip(CircleShape).border(2.dp, accent, CircleShape), contentScale = ContentScale.Crop)
+                    Column(Modifier.weight(1f)) {
+                        Text(lead.title, color = skin.foreground, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(lead.artist, color = skin.mutedForeground, fontSize = 12.sp, maxLines = 1)
+                    }
+                    Icon(Icons.Default.PlayArrow, null, tint = accent)
+                }
+            }
+            7 -> Column(Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                HomeSectionHeading("QUIET FOCUS", skin.title, accent)
+                StyleIdentityTrackRows(tracks.take(3), tracks, skin, vm)
+            }
+            else -> {
+                val lead = tracks.firstOrNull() ?: INITIAL_TRACKS.first()
+                ReferenceStyleHero(skin, lead, skin.title, skin.description, "FEATURED", skin.ordinal % 4) { vm.playSongFromShelf(lead, tracks) }
+            }
         }
     }
 }
@@ -7672,23 +7760,37 @@ private fun SourcesScreen(vm: MainViewModel) {
 
                         if (state.spotifySyncProgress.isSyncing) {
                             val sp = state.spotifySyncProgress
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(Color.White.copy(alpha = 0.08f))
-                                    .border(1.dp, SpotifyColors.GREEN.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            Column(
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                CircularProgressIndicator(color = SpotifyColors.GREEN, modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
-                                Text(
-                                    text = "Syncing Spotify \u00B7 ${sp.matchedCount} / ${sp.totalCount.coerceAtLeast(1)} songs",
-                                    color = Color.White,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(Color.White.copy(alpha = 0.08f))
+                                        .border(1.dp, SpotifyColors.GREEN.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    CircularProgressIndicator(color = SpotifyColors.GREEN, modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                                    Text(
+                                        text = "Syncing Spotify \u00B7 ${sp.matchedCount} / ${sp.totalCount.coerceAtLeast(1)} songs",
+                                        color = Color.White,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
+                                    )
+                                }
+                                // Linear progress bar showing actual progress
+                                LinearProgressIndicator(
+                                    progress = sp.progress.coerceIn(0f, 1f),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 8.dp)
+                                        .height(4.dp),
+                                    color = SpotifyColors.GREEN,
+                                    trackColor = SpotifyColors.GREEN.copy(alpha = 0.2f)
                                 )
                             }
                         }
@@ -9231,7 +9333,7 @@ private fun KiloBrowseScreen(vm: MainViewModel) {
                                 tint = listOf(Color(0xFF24566B), Color(0xFF71436B), Color(0xFF67512D))[index % 3],
                                 modifier = Modifier.fillMaxWidth().height(142.dp)
                             ) {
-                                vm.playSongFromShelf(playlist, officialPlaylistEntries, "phone_official_playlist")
+                                vm.openYoutubeMusicPlaylistDetail(playlist)
                             }
                             TextButton(onClick = { vm.saveOfficialPlaylist(playlist) }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
                                 Text("Save to library", color = accent, fontSize = 11.sp)
@@ -9360,7 +9462,7 @@ private fun OfficialPlaylistsScreen(vm: MainViewModel) {
                                         tint = listOf(Color(0xFF24566B), Color(0xFF71436B), Color(0xFF67512D))[index % 3],
                                         modifier = Modifier.fillMaxWidth().height(142.dp)
                                     ) {
-                                        vm.playSongFromShelf(playlist.copy(videoId = ""), shelf.songs, "phone_official_playlist")
+                                        vm.openYoutubeMusicPlaylistDetail(playlist)
                                     }
                                     TextButton(onClick = { vm.saveOfficialPlaylist(playlist) }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
                                         Text("Save to library", color = accent, fontSize = 11.sp)
@@ -10583,6 +10685,14 @@ fun AppearanceScreen(vm: MainViewModel) {
                 trailingValue = "Customize",
                 onClick = { vm.setScreen(ScreenNav.PLAYER_STYLES) }
             )
+            HorizontalDivider(color = skin.foreground.copy(alpha = 0.08f), modifier = Modifier.padding(horizontal = 16.dp))
+            SettingsRowItem(
+                icon = Icons.Default.AutoAwesome,
+                title = "Motion & Animations",
+                subtitle = "${com.example.kilo.ui.motion.LocalKiloMotion.current.preset.displayName} \u00B7 ${com.example.kilo.ui.motion.MotionPreset.entries.size} animations & presets",
+                trailingValue = "Studio",
+                onClick = { vm.setScreen(ScreenNav.MOTION_STUDIO) }
+            )
         }
         Spacer(Modifier.height(14.dp))
         SettingsSectionHeader("NAVIGATION & SING MODE")
@@ -10804,10 +10914,11 @@ fun AppAppearanceScreen(vm: MainViewModel) {
             Row(horizontalArrangement = Arrangement.spacedBy(9.dp), modifier = Modifier.fillMaxWidth()) {
                 rowSkins.forEach { skin ->
                     val selected = state.activeSkin == skin
-                    val shape = primaryCardShape(skin)
+                    val shape = RoundedCornerShape(skin.cardRadius.coerceAtLeast(4).dp)
+                    val cardBg = Brush.verticalGradient(listOf(skin.canvasTop, skin.canvasMiddle, skin.canvasBottom))
                     Column(
-                        modifier = Modifier.weight(1f).heightIn(min = 188.dp).kiloPressScale().clip(shape)
-                            .background(primaryBackdrop(skin))
+                        modifier = Modifier.weight(1f).heightIn(min = 188.dp).clip(shape)
+                            .background(cardBg)
                             .border(if (selected) 1.5.dp else 1.dp, if (selected) skin.highlight else skin.foreground.copy(alpha = 0.15f), shape)
                             .clickable { vm.setSkin(skin) }.padding(10.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -10855,6 +10966,7 @@ private fun AppLayoutPreview(skin: SkinTheme) {
         SkinTheme.AMAZON_EDITORIAL -> "MONTHLY INSIGHTS"
         SkinTheme.SOUNDCLOUD_WAVE -> "YOUR STREAM"
         SkinTheme.KILO_ORIGINAL -> "KILO ORIGINAL"
+        else -> skin.title.uppercase()
     }
     Column(
         Modifier.fillMaxWidth().height(120.dp).clip(RoundedCornerShape(14.dp))
@@ -10928,6 +11040,21 @@ private fun AppLayoutPreview(skin: SkinTheme) {
             SkinTheme.FROSTED_NIGHT -> Column(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(surface).padding(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(Modifier.weight(1f).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) { Box(Modifier.fillMaxHeight().aspectRatio(1f).clip(RoundedCornerShape(5.dp)).background(Brush.linearGradient(listOf(accent.copy(alpha = .55f), Color(0xFF18212C))))); Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) { Text("NOW PLAYING", color = accent, fontSize = 5.sp, fontWeight = FontWeight.Bold); Box(Modifier.fillMaxWidth(.75f).height(4.dp).clip(CircleShape).background(ink.copy(alpha = .78f))); Box(Modifier.fillMaxWidth(.48f).height(3.dp).clip(CircleShape).background(muted.copy(alpha = .55f))) } }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) { Text("◀      Ⅱ      ▶", color = ink, fontSize = 7.sp) }
+            }
+            else -> when (skin.layoutFamily) {
+                5 -> Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    repeat(2) { Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(4.dp)) { repeat(2) { Box(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(skin.cardRadius.coerceAtLeast(2).dp)).background(surface).border(1.dp, accent.copy(alpha = .6f), RoundedCornerShape(skin.cardRadius.coerceAtLeast(2).dp))) } } }
+                }
+                6 -> Row(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(skin.cardRadius.dp)).background(surface).padding(6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(Modifier.fillMaxHeight().aspectRatio(1f).clip(CircleShape).background(Brush.radialGradient(listOf(accent, surface))).border(1.5.dp, accent, CircleShape))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) { Box(Modifier.fillMaxWidth(.8f).height(4.dp).clip(CircleShape).background(ink.copy(alpha = .8f))); Box(Modifier.fillMaxWidth(.5f).height(3.dp).clip(CircleShape).background(muted.copy(alpha = .6f))) }
+                }
+                7 -> Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    repeat(3) { Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(skin.cardRadius.dp)).background(surface)) }
+                }
+                else -> Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(skin.cardRadius.coerceAtLeast(6).dp)).background(Brush.linearGradient(listOf(accent.copy(alpha = .38f), surface, skin.canvasTop)))) {
+                    Column(Modifier.align(Alignment.BottomStart).padding(6.dp)) { Text(skin.title, color = ink, fontSize = 9.sp, fontWeight = FontWeight.Bold) }
+                }
             }
         }
         Row(Modifier.fillMaxWidth().height(5.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
@@ -12127,7 +12254,16 @@ private fun PlaylistDetailScreen(vm: MainViewModel) {
     val playlist = state.selectedPlaylistDetail
     val skin = state.activeSkin
     val accent = skin.highlight
-    val playableTracks = playlist?.songs.orEmpty().filter { it.videoId.isNotBlank() || it.isDownloaded }
+    var playlistFilterQuery by remember(playlist?.id) { mutableStateOf("") }
+    val allSongs = playlist?.songs.orEmpty()
+    val displayedSongs = remember(allSongs, playlistFilterQuery) {
+        val q = playlistFilterQuery.trim()
+        if (q.isBlank()) allSongs
+        else allSongs.filter {
+            it.title.contains(q, ignoreCase = true) || it.artist.contains(q, ignoreCase = true)
+        }
+    }
+    val playableTracks = allSongs.filter { it.videoId.isNotBlank() || it.isDownloaded }
     val actionsEnabled = playlist != null && playableTracks.isNotEmpty() && !state.isLoadingPlaylistDetail
 
     Column(Modifier.fillMaxSize().background(primaryBackdrop(skin))) {
@@ -12244,7 +12380,20 @@ private fun PlaylistDetailScreen(vm: MainViewModel) {
                     }
                 }
             }
-            if (playlist.source != "youtube_music") {
+            if (playlist.source == "youtube_music") {
+                item(key = "playlist_detail_save_${playlist.id}") {
+                    FilledTonalButton(
+                        onClick = vm::saveSelectedPlaylistDetailToLibrary,
+                        enabled = actionsEnabled,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 2.dp),
+                        shape = RoundedCornerShape(16.dp)
+                    ) {
+                        Icon(Icons.Default.PlaylistAdd, contentDescription = null)
+                        Spacer(Modifier.width(7.dp))
+                        Text("Save to Library", maxLines = 1)
+                    }
+                }
+            } else {
                 item(key = "playlist_detail_autoplay_${playlist.id}") {
                     FilledTonalButton(
                         onClick = { vm.addPlaylistToAutoplay(playlist.id) },
@@ -12274,17 +12423,35 @@ private fun PlaylistDetailScreen(vm: MainViewModel) {
                 }
             } else {
                 item(key = "playlist_detail_songs_heading_${playlist.id}") {
-                    Text("Songs", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 20.dp, top = 16.dp, bottom = 4.dp))
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
+                        Text(
+                            "Songs (${displayedSongs.size})",
+                            color = Color.White,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        if (allSongs.size > 15) {
+                            Spacer(Modifier.height(8.dp))
+                            OutlinedTextField(
+                                value = playlistFilterQuery,
+                                onValueChange = { playlistFilterQuery = it },
+                                placeholder = { Text("Filter songs in playlist\u2026", color = Color.White.copy(alpha = 0.45f), fontSize = 13.sp) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(14.dp)
+                            )
+                        }
+                    }
                 }
                 itemsIndexed(
-                    playlist.songs,
+                    displayedSongs,
                     key = { index, song -> "playlist_detail_${playlist.id}_${song.videoId.ifBlank { song.id }}_$index" },
                     contentType = { _, _ -> "song" }
                 ) { _, song ->
                     BitchordSongRowItem(
                         song,
                         state.activeSong.id == song.id,
-                        onClick = { vm.playSongFromShelf(song, playlist.songs, "phone_playlist_detail") },
+                        onClick = { vm.playSongFromShelf(song, displayedSongs, "phone_playlist_detail") },
                         vm = vm
                     )
                 }
@@ -12632,24 +12799,39 @@ fun LibraryScreen(vm: MainViewModel) {
         }
         if (state.spotifySyncProgress.isSyncing) {
             val sp = state.spotifySyncProgress
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp, vertical = 6.dp)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(Color.White.copy(alpha = 0.08f))
-                    .border(1.dp, SpotifyColors.GREEN.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                CircularProgressIndicator(color = SpotifyColors.GREEN, modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
-                Text(
-                    text = "Syncing Spotify \u00B7 ${sp.matchedCount} / ${sp.totalCount.coerceAtLeast(1)} songs",
-                    color = Color.White,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color.White.copy(alpha = 0.08f))
+                        .border(1.dp, SpotifyColors.GREEN.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CircularProgressIndicator(color = SpotifyColors.GREEN, modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                    Text(
+                        text = "Syncing Spotify \u00B7 ${sp.matchedCount} / ${sp.totalCount.coerceAtLeast(1)} songs",
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
+                    )
+                }
+                // Linear progress bar showing actual progress
+                LinearProgressIndicator(
+                    progress = sp.progress.coerceIn(0f, 1f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp)
+                        .height(4.dp),
+                    color = SpotifyColors.GREEN,
+                    trackColor = SpotifyColors.GREEN.copy(alpha = 0.2f)
                 )
             }
         }

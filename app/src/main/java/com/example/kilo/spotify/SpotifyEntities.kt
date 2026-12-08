@@ -6,7 +6,7 @@ import kotlinx.serialization.Contextual
 @Serializable
 data class SpotifyTrack(
     val id: String,
-    val uri: String,
+    val uri: String = "",
     val name: String,
     @Contextual val artists: List<SpotifyArtist> = emptyList(),
     @Contextual val album: SpotifyAlbum? = null,
@@ -14,6 +14,7 @@ data class SpotifyTrack(
     val explicit: Boolean = false,
     val popularity: Int = 0,
     val previewUrl: String? = null,
+    val externalIds: Map<String, String> = emptyMap(),
     val externalUrls: Map<String, String> = emptyMap(),
     @Contextual val images: List<SpotifyImage> = emptyList(),
     val isPlayable: Boolean = true,
@@ -50,7 +51,7 @@ data class SpotifyAlbum(
 @Serializable
 data class SpotifyPlaylist(
     val id: String,
-    val uri: String,
+    val uri: String = "",
     val name: String,
     val description: String = "",
     @Contextual val images: List<SpotifyImage> = emptyList(),
@@ -58,7 +59,10 @@ data class SpotifyPlaylist(
     val trackCount: Int = 0,
     @Contextual val owner: SpotifyUser? = null,
     val isPublic: Boolean = false,
-    val isCollaborative: Boolean = false
+    val isCollaborative: Boolean = false,
+    val isFolder: Boolean = false,
+    val ownerId: String = "",
+    val ownerName: String = ""
 )
 
 @Serializable
@@ -73,7 +77,7 @@ data class SpotifyPlaylistTrack(
 data class SpotifyUser(
     val id: String,
     val uri: String,
-    val displayName: String = "",
+    val displayName: String? = null,
     @Contextual val images: List<SpotifyImage> = emptyList(),
     val externalUrls: Map<String, String> = emptyMap(),
     val followers: Long = 0

@@ -6,12 +6,47 @@ import com.example.kilo.spotify.auth.SpotifyTotpGenerator
 import com.example.kilo.spotify.SpotifyError
 import com.example.kilo.spotify.SpotifyResult
 import com.example.kilo.spotify.SpotifySession
+import com.example.kilo.spotify.SpotifyAuthManager
 import com.example.kilo.streaming.HybridSourceRegistry
+import com.example.kilo.streaming.SpotifyTokenInterceptor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+
+/**
+ * Gets a valid Spotify access token using intercepted tokens from WebView authentication flow.
+ * Returns null if no valid token is available.
+ */
+object SpotifyTokenHelper {
+    private const val TAG = "KiloSpotifyTokenHelper"
+
+    /**
+     * Gets a valid access token using one of these strategies:
+     * 1. First, try the intercepted token from WebView auth (captured during login)
+     * 2. Fall back to fetching via WebView-based token request
+     */
+    suspend fun getAccessToken(context: Context): String? = withContext(Dispatchers.IO) {
+        // First, try to get intercepted token from WebView authentication flow
+        val interceptedToken = SpotifyAuthManager.getTokenInterceptor().getCapturedToken()
+        if (interceptedToken != null) {
+            android.util.Log.d(TAG, "Using intercepted token from WebView auth flow")
+            return@withContext interceptedToken
+        }
+
+        // Try to get from saved session
+        val auth = SpotifyAuth(context)
+        val session = auth.getValidSession()
+        if (session?.accessToken?.isNotBlank() == true) {
+            return@withContext session.accessToken
+        }
+
+        // Try to refresh via WebView
+        val spDc = auth.getSpDcCookie() ?: return@withContext null
+        auth.refreshSession()?.accessToken
+    }
+}
 
 class SpotifyAuth(private val context: Context) {
 
@@ -21,6 +56,12 @@ class SpotifyAuth(private val context: Context) {
         private const val KEY_SP_DC = "sp_dc_cookie"
         private const val KEY_CLIENT_TOKEN = "client_token"
         private const val KEY_CLIENT_TOKEN_EXPIRY = "client_token_expiry"
+        private const val KEY_CLIENT_ID = "client_id"
+        private const val WEB_PLAYER_URL = "https://open.spotify.com/"
+        private const val SERVER_TIME_URL = "https://open.spotify.com/api/server-time"
+        private const val TOKEN_URL = "https://open.spotify.com/api/token"
+        private const val CLIENT_TOKEN_URL = "https://clienttoken.spotify.com/v1/clienttoken"
+        private const val DEFAULT_WEB_CLIENT_ID = "d8a5ed958d274c2e8ee717e6a4b0971d"
     }
 
     private val prefs: SharedPreferences = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -33,6 +74,9 @@ class SpotifyAuth(private val context: Context) {
 
     @Volatile
     private var clientTokenExpiry: Long = 0
+
+    @Volatile
+    private var cachedClientId: String = prefs.getString(KEY_CLIENT_ID, null).orEmpty().ifBlank { DEFAULT_WEB_CLIENT_ID }
 
     init {
         loadSession()
@@ -116,7 +160,7 @@ class SpotifyAuth(private val context: Context) {
         )
     }
 
-    private suspend fun refreshSession(): SpotifySession? {
+    internal suspend fun refreshSession(): SpotifySession? {
         val spDc = getSpDcCookie() ?: return null
         return try {
             val session = exchangeSpDcForToken(spDc)
@@ -128,30 +172,152 @@ class SpotifyAuth(private val context: Context) {
     }
 
     private suspend fun exchangeSpDcForToken(spDc: String): SpotifySession? = withContext(Dispatchers.IO) {
-        val direct = try {
-            val url = URL("https://open.spotify.com/get_access_token?reason=transport&productType=web_player")
-            val connection = url.openConnection() as HttpURLConnection
-            connection.requestMethod = "GET"
-            connection.setRequestProperty("Cookie", "sp_dc=$spDc")
-            connection.setRequestProperty(
-                "User-Agent",
-                "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
-            )
-            connection.setRequestProperty("Accept", "application/json")
-            connection.setRequestProperty("Referer", "https://open.spotify.com/")
-            connection.setRequestProperty("Origin", "https://open.spotify.com")
-            connection.setRequestProperty("App-Platform", "WebPlayer")
-            connection.connectTimeout = 10000
-            connection.readTimeout = 15000
-
-            if (connection.responseCode in 200..299) {
-                val response = connection.inputStream.bufferedReader().use { it.readText() }
-                parseAccessTokenResponse(response)
-            } else null
-        } catch (_: Exception) {
-            null
+        // Tier 1 (3.6.0): HTML session bootstrap from open.spotify.com <script id="session">
+        tryHtmlSessionBootstrap(spDc)?.let { (session, cid) ->
+            if (!cid.isNullOrBlank()) {
+                cachedClientId = cid
+                prefs.edit().putString(KEY_CLIENT_ID, cid).apply()
+            }
+            SpotifyAuthManager.getTokenInterceptor().onTokenCaptured(session.accessToken)
+            saveSession(session)
+            return@withContext session
         }
-        direct ?: fetchSessionViaHiddenWebView(spDc)
+
+        // Tier 2 (3.6.0): TOTP token exchange via /api/server-time + /api/token
+        tryTier2TotpExchange(spDc)?.let { (session, cid) ->
+            if (!cid.isNullOrBlank()) {
+                cachedClientId = cid
+                prefs.edit().putString(KEY_CLIENT_ID, cid).apply()
+            }
+            SpotifyAuthManager.getTokenInterceptor().onTokenCaptured(session.accessToken)
+            saveSession(session)
+            return@withContext session
+        }
+
+        // Fallback to intercepted or saved token if network bootstrap failed
+        val interceptedToken = SpotifyAuthManager.getTokenInterceptor().getCapturedToken()
+        if (interceptedToken != null) {
+            android.util.Log.d("SpotifyAuth", "Using intercepted token from WebView auth flow")
+            val now = System.currentTimeMillis()
+            return@withContext SpotifySession(
+                accessToken = interceptedToken,
+                tokenType = "Bearer",
+                expiresIn = 3300,
+                refreshToken = null,
+                scope = "",
+                expiresAt = now + SpotifyTokenInterceptor.TOKEN_VALIDITY_BUFFER_MS
+            )
+        }
+
+        // Tier 3 (3.6.0): Hidden WebView fallback only if Tier 1 & Tier 2 failed
+        fetchSessionViaHiddenWebView(spDc)?.also { session ->
+            SpotifyAuthManager.getTokenInterceptor().onTokenCaptured(session.accessToken)
+            saveSession(session)
+        }
+    }
+
+    private fun tryHtmlSessionBootstrap(spDc: String): Pair<SpotifySession, String?>? {
+        return runCatching {
+            val conn = URL(WEB_PLAYER_URL).openConnection() as HttpURLConnection
+            conn.requestMethod = "GET"
+            conn.connectTimeout = 15_000
+            conn.readTimeout = 20_000
+            SpotifyWebHeaders.applyHtmlHeaders(conn, "sp_dc=$spDc")
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                conn.disconnect()
+                android.util.Log.w("KiloSpotifyAuth", "Tier 1 HTML fetch failed: $code")
+                return null
+            }
+            val html = conn.inputStream.bufferedReader().use { it.readText() }
+            conn.disconnect()
+            val match = Regex("""<script[^>]*id=["']session["'][^>]*>(.*?)</script>""", RegexOption.DOT_MATCHES_ALL)
+                .find(html) ?: return null
+            val json = org.json.JSONObject(match.groupValues[1].trim())
+            val accessToken = json.optString("accessToken").trim()
+            val clientId = json.optString("clientId").trim().takeIf { it.isNotBlank() }
+            val isAnonymous = json.optBoolean("isAnonymous", true)
+            val expiresAt = json.optLong("accessTokenExpirationTimestampMs", System.currentTimeMillis() + 3_600_000L)
+            if (accessToken.isBlank() || isAnonymous) {
+                android.util.Log.w("KiloSpotifyAuth", "Tier 1 returned blank or anonymous session")
+                return null
+            }
+            val expiresIn = ((expiresAt - System.currentTimeMillis()) / 1000L).coerceAtLeast(1L).toInt()
+            android.util.Log.i("KiloSpotifyAuth", "Tier 1 success: token=${accessToken.take(16)}..., clientId=$clientId")
+            SpotifySession(
+                accessToken = accessToken,
+                tokenType = "Bearer",
+                expiresIn = expiresIn,
+                refreshToken = null,
+                scope = "",
+                expiresAt = expiresAt
+            ) to clientId
+        }.getOrNull()
+    }
+
+    private fun fetchServerTimeSeconds(): Long? {
+        return runCatching {
+            val conn = URL(SERVER_TIME_URL).openConnection() as HttpURLConnection
+            conn.requestMethod = "GET"
+            conn.connectTimeout = 10_000
+            conn.readTimeout = 10_000
+            SpotifyWebHeaders.applyServerTimeHeaders(conn)
+            if (conn.responseCode !in 200..299) {
+                conn.disconnect()
+                return null
+            }
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            conn.disconnect()
+            val serverTime = org.json.JSONObject(body).optLong("serverTime", 0L)
+            if (serverTime > 0L) serverTime else null
+        }.getOrNull()
+    }
+
+    private fun tryTier2TotpExchange(spDc: String): Pair<SpotifySession, String?>? {
+        val serverTime = fetchServerTimeSeconds() ?: (System.currentTimeMillis() / 1000L)
+        repeat(2) { attempt ->
+            val payload = SpotifyTotpGenerator.generateDynamicTotpPayload(serverTime) ?: return null
+            val url = "$TOKEN_URL?reason=transport&productType=web-player" +
+                "&totp=${URLEncoder.encode(payload.totp, "UTF-8")}" +
+                "&totpServer=${URLEncoder.encode(payload.totpServer, "UTF-8")}" +
+                "&totpVer=${URLEncoder.encode(payload.totpVer, "UTF-8")}"
+            val parsed = runCatching {
+                val conn = URL(url).openConnection() as HttpURLConnection
+                conn.requestMethod = "GET"
+                conn.connectTimeout = 12_000
+                conn.readTimeout = 15_000
+                SpotifyWebHeaders.applyTokenHeaders(conn, spDc)
+                val code = conn.responseCode
+                if (code !in 200..299) {
+                    conn.disconnect()
+                    android.util.Log.w("KiloSpotifyAuth", "Tier 2 /api/token failed: HTTP $code (attempt ${attempt + 1})")
+                    return@runCatching null
+                }
+                val body = conn.inputStream.bufferedReader().use { it.readText() }
+                conn.disconnect()
+                val json = org.json.JSONObject(body)
+                val accessToken = json.optString("accessToken").trim()
+                val isAnonymous = json.optBoolean("isAnonymous", true)
+                val clientId = json.optString("clientId").trim().takeIf { it.isNotBlank() }
+                val expiresAt = json.optLong("accessTokenExpirationTimestampMs", System.currentTimeMillis() + 3_600_000L)
+                if (accessToken.isBlank() || isAnonymous) return@runCatching null
+                val expiresIn = ((expiresAt - System.currentTimeMillis()) / 1000L).coerceAtLeast(1L).toInt()
+                SpotifySession(
+                    accessToken = accessToken,
+                    tokenType = "Bearer",
+                    expiresIn = expiresIn,
+                    refreshToken = null,
+                    scope = "",
+                    expiresAt = expiresAt
+                ) to clientId
+            }.getOrNull()
+            if (parsed != null) {
+                android.util.Log.i("KiloSpotifyAuth", "Tier 2 TOTP exchange succeeded")
+                return parsed
+            }
+            SpotifyTotpGenerator.refreshTotpConfig()
+        }
+        return null
     }
 
     /**
@@ -212,6 +378,17 @@ class SpotifyAuth(private val context: Context) {
                                         parseAccessTokenResponse(body)
                                     } else null
                                 }.getOrNull()
+                                // Capture the token via the interceptor for later use
+                                carried?.accessToken?.takeIf { it.isNotBlank() }?.also { token ->
+                                    SpotifyAuthManager.getTokenInterceptor().onTokenCaptured(token)
+                                    // Also save to HybridSourceRegistry for persistence
+                                    HybridSourceRegistry.saveSpotifyWebSession(
+                                        context = context,
+                                        cookie = "sp_dc=$spDc",
+                                        accessToken = token,
+                                        expiresAtMs = carried.expiresAt
+                                    )
+                                }
                                 result.complete(carried)
                             }
                             return android.webkit.WebResourceResponse(
@@ -254,26 +431,50 @@ class SpotifyAuth(private val context: Context) {
     }
 
     private suspend fun fetchClientToken(): String? = withContext(Dispatchers.IO) {
+        val accessToken = getValidSession()?.accessToken?.takeIf { it.isNotBlank() } ?: return@withContext null
         try {
-            val url = URL("https://clienttoken.spotify.com/v1/token")
+            val url = URL(CLIENT_TOKEN_URL)
             val connection = url.openConnection() as HttpURLConnection
-            connection.requestMethod = "GET"
-            connection.connectTimeout = 5000
-            connection.readTimeout = 10000
+            connection.requestMethod = "POST"
+            connection.connectTimeout = 10_000
+            connection.readTimeout = 15_000
+            connection.doOutput = true
+            SpotifyWebHeaders.applyTokenHeaders(connection, "")
+            connection.setRequestProperty("Authorization", "Bearer $accessToken")
+            connection.setRequestProperty("Content-Type", "application/json")
+            connection.setRequestProperty("Accept", "application/json")
 
-            if (connection.responseCode !in 200..299) {
+            val payload = org.json.JSONObject().put(
+                "client_data",
+                org.json.JSONObject().apply {
+                    put("client_id", cachedClientId.ifBlank { DEFAULT_WEB_CLIENT_ID })
+                    put("client_version", "1.2.3")
+                    put("platform", "web-player")
+                }
+            ).toString()
+            connection.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+
+            val code = connection.responseCode
+            if (code !in 200..299) {
+                connection.disconnect()
+                android.util.Log.w("KiloSpotifyAuth", "ClientToken POST failed: HTTP $code")
                 return@withContext null
             }
 
             val response = connection.inputStream.bufferedReader().use { it.readText() }
-            val token = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
-                .decodeFromString<com.example.kilo.spotify.ClientTokenResponse>(response)
-                .clientToken
+            connection.disconnect()
+            val root = org.json.JSONObject(response)
+            val token = root.optJSONObject("granted_token")?.optString("token")
+                ?.takeIf { it.isNotBlank() }
+                ?: root.optString("client_token").takeIf { it.isNotBlank() }
+                ?: root.optString("clientToken").takeIf { it.isNotBlank() }
+                ?: return@withContext null
 
             cachedClientToken = token
-            clientTokenExpiry = System.currentTimeMillis() + 3600000 // 1 hour
+            clientTokenExpiry = System.currentTimeMillis() + 3_600_000L
             return@withContext token
         } catch (e: Exception) {
+            android.util.Log.w("KiloSpotifyAuth", "ClientToken POST error: ${e.message}")
             return@withContext null
         }
     }

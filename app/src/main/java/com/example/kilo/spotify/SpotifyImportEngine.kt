@@ -27,6 +27,7 @@ import kotlin.math.abs
 data class SpotifySyncProgress(
     val isSyncing: Boolean = false,
     val mode: String = "",
+    val progress: Float = 0f,
     val matchedCount: Int = 0,
     val totalCount: Int = 0,
     val currentLabel: String = "",
