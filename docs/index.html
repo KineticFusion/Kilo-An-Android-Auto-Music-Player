@@ -881,6 +881,7 @@
         <a href="#gallery">Screenshots</a>
         <a href="#video">Trailer</a>
         <a href="#releases">Download</a>
+        <a href="#support">Support</a>
         <a href="#faq">FAQ</a>
       </div>
 
@@ -1182,10 +1183,40 @@
     </div>
   </section>
 
+  <!-- Support Me -->
+  <section id="support">
+    <div class="container">
+      <div class="section-head">
+        <div class="eyebrow">Support KILO</div>
+        <h2>Help keep KILO free &amp; open source.</h2>
+        <p>KILO has zero ads and zero paywalls. If it makes your drives and listening better, you can support development directly via UPI.</p>
+      </div>
+
+      <div class="release-box" style="max-width: 760px;">
+        <div class="release-top" style="margin-bottom: 18px;">
+          <div>
+            <div class="spec-label">UPI ID (India)</div>
+            <div class="mono" style="font-size: 1.15rem; font-weight: 700; color: var(--ice-bright);" id="upi-id-text">8217406252@fam</div>
+          </div>
+
+          <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+            <button type="button" class="btn btn-ghost btn-sm" id="copy-upi-btn">Copy UPI ID</button>
+            <a href="upi://pay?pa=8217406252@fam&amp;pn=KILO%20Music%20Player&amp;cu=INR" class="btn btn-primary btn-sm">Pay via UPI App &#8599;</a>
+          </div>
+        </div>
+
+        <p style="color: var(--muted); font-size: 0.9rem;">
+          Works with Google Pay, PhonePe, Paytm, FamPay, BHIM, and any UPI app. You can also support by starring the repository on GitHub.
+        </p>
+      </div>
+    </div>
+  </section>
+
   <footer>
     <div class="container footer-inner">
       <div><strong>KILO</strong> &middot; Open-source Android &amp; Android Auto Music Player by KineticFusion (GPL-3.0).</div>
       <div class="footer-links">
+        <a href="#support">Support (UPI)</a>
         <a href="https://github.com/KineticFusion/Kilo-An-Android-Auto-Music-Player" target="_blank" rel="noopener noreferrer">GitHub</a>
         <a href="https://github.com/KineticFusion/Kilo-An-Android-Auto-Music-Player/releases" target="_blank" rel="noopener noreferrer">Releases</a>
         <a href="https://github.com/KineticFusion/Kilo-An-Android-Auto-Music-Player/issues" target="_blank" rel="noopener noreferrer">Issues</a>
@@ -1521,6 +1552,20 @@
       }
 
       loadGitHub();
+
+      // Copy UPI ID button
+      const copyUpiBtn = document.getElementById('copy-upi-btn');
+      if (copyUpiBtn) {
+        copyUpiBtn.addEventListener('click', async () => {
+          try {
+            await navigator.clipboard.writeText('8217406252@fam');
+            copyUpiBtn.textContent = 'Copied!';
+            setTimeout(() => { copyUpiBtn.textContent = 'Copy UPI ID'; }, 2000);
+          } catch (_) {
+            copyUpiBtn.textContent = '8217406252@fam';
+          }
+        });
+      }
     })();
   </script>
 </body>

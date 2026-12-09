@@ -213,6 +213,16 @@ See [ROADMAP.md](ROADMAP.md) for planned features.
 
 ---
 
+## 💖 Support KILO
+
+Kilo is 100% free and open source with zero ads or paywalls. If you enjoy using it, you can support ongoing development directly via UPI:
+
+- **UPI ID:** `8217406252@fam`
+- **Quick Pay (Mobile):** [Pay via UPI App](upi://pay?pa=8217406252@fam&pn=KILO%20Music%20Player&cu=INR)
+- **Website Support Page:** [Support KILO](https://kineticfusion.github.io/Kilo-An-Android-Auto-Music-Player/#support)
+
+---
+
 ## 🤝 Contributing
 
 Kilo is an **educational project** shared for learning and experimentation.
