@@ -1,22 +1,25 @@
 <div align="center">
 
+<img src="docs/assets/kilo-logo.jpg" alt="KILO Logo" width="84" style="border-radius: 18px;" />
+
 # KILO
 
 ### Your music. Your vibe.
 
-**A modern Android music player with native crossfade, Spotify integration, and YouTube Music hybrid playback.**
+**A modern Android & Android Auto music player with native C++ crossfade, Spotify import, and YouTube Music hybrid playback.**
 
-[![Latest Release](https://img.shields.io/github/v/release/KineticFusion/Kilo-An-Android-Auto-Music-Player?label=Latest%20Release&color=9b6cff&style=for-the-badge)](https://github.com/KineticFusion/Kilo-An-Android-Auto-Music-Player/releases/latest)
-[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-9b6cff?style=for-the-badge)](LICENSE)
+[**Live Website**](https://kineticfusion.github.io/Kilo-An-Android-Auto-Music-Player/) · [**Download Latest APK**](https://github.com/KineticFusion/Kilo-An-Android-Auto-Music-Player/releases/latest) · [**Source & Issues**](https://github.com/KineticFusion/Kilo-An-Android-Auto-Music-Player/issues)
+
+[![Latest Release](https://img.shields.io/github/v/release/KineticFusion/Kilo-An-Android-Auto-Music-Player?label=Latest%20Release&color=8fb9e0&style=for-the-badge)](https://github.com/KineticFusion/Kilo-An-Android-Auto-Music-Player/releases/latest)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-8fb9e0?style=for-the-badge)](LICENSE)
 [![Platform: Android](https://img.shields.io/badge/Platform-Android-3ddc84?style=for-the-badge&logo=android)](https://developer.android.com/)
 [![Min SDK 24](https://img.shields.io/badge/Min%20SDK-24%20(Android%207.0)-green?style=for-the-badge)](https://developer.android.com/about/versions)
 [![Target SDK 37](https://img.shields.io/badge/Target%20SDK-37%20(Android%2015)-blue?style=for-the-badge)](https://developer.android.com/about/versions)
 [![Kotlin 2.2](https://img.shields.io/badge/Kotlin-2.2.10-7f52ff?style=for-the-badge&logo=kotlin)](https://kotlinlang.org/)
 [![Compose](https://img.shields.io/badge/Jetpack%20Compose-Material3-4285f4?style=for-the-badge&logo=jetpackcompose)](https://developer.android.com/jetpack/compose)
 [![NDK r27](https://img.shields.io/badge/NDK-r27%20(C%2B%2B20)-ff6b35?style=for-the-badge)](https://developer.android.com/ndk)
-[![Educational](https://img.shields.io/badge/Project-Educational-9b6cff?style=for-the-badge)](https://github.com/KineticFusion/Kilo-An-Android-Auto-Music-Player)
 
-<img src="docs/images/kilo-github-showcase.png" alt="Kilo Android music player screens: Home, Explore, Search and Radio" width="95%" />
+<img src="docs/assets/screenshots/main/home_quickpicks.png" alt="Kilo Android music player showcase" width="90%" />
 
 </div>
 
@@ -70,15 +73,31 @@ Full Media3 session integration — browse, play, control from your car display.
 
 ## 📱 Screenshots
 
+### Main App UI
+
 <div align="center">
 
-| Home | Explore | Search | Library |
+| Home | Explore Hub | Search | Library |
 |:---:|:---:|:---:|:---:|
-| <img src="docs/images/home.png" width="200" /> | <img src="docs/images/explore.png" width="200" /> | <img src="docs/images/search.png" width="200" /> | <img src="docs/images/library.png" width="200" /> |
+| <img src="docs/assets/screenshots/main/home_quickpicks.png" width="200" /> | <img src="docs/assets/screenshots/main/explore_hub.png" width="200" /> | <img src="docs/assets/screenshots/main/search_withfiters.png" width="200" /> | <img src="docs/assets/screenshots/main/library_unified.png" width="200" /> |
 
-| Now Playing | Settings | Android Auto | Equalizer |
+| You Page | Sing Mode | Now Playing | Settings |
 |:---:|:---:|:---:|:---:|
-| <img src="docs/images/nowplaying.png" width="200" /> | <img src="docs/images/settings.png" width="200" /> | <img src="docs/images/auto.png" width="200" /> | <img src="docs/images/eq.png" width="200" /> |
+| <img src="docs/assets/screenshots/main/you_page.png" width="200" /> | <img src="docs/assets/screenshots/main/sing_mode.png" width="200" /> | <img src="docs/assets/screenshots/main/now_playing.png" width="200" /> | <img src="docs/assets/screenshots/main/you_settings.png" width="200" /> |
+
+</div>
+
+### Android Auto
+
+<div align="center">
+
+| Home | Browse | Library | Radio |
+|:---:|:---:|:---:|:---:|
+| <img src="docs/assets/screenshots/auto/home.png" width="200" /> | <img src="docs/assets/screenshots/auto/browse.png" width="200" /> | <img src="docs/assets/screenshots/auto/library.png" width="200" /> | <img src="docs/assets/screenshots/auto/radio.png" width="200" /> |
+
+| Now Playing | Split View |
+|:---:|:---:|
+| <img src="docs/assets/screenshots/auto/now_playing.png" width="200" /> | <img src="docs/assets/screenshots/auto/split__view.png" width="200" /> |
 
 </div>
 
