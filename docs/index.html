@@ -1,30 +1,30 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="scroll-smooth">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>KILO — Open-Source Android &amp; Android Auto Music Client</title>
-  <meta name="description" content="Spotify & YouTube Music, united in one native Android & Android Auto client with C++ dual-deck crossfade, MDX-Net Lite vocal removal, and InnerTube JIT matching." />
+  <title>KILO — Open-Source Android &amp; Android Auto Music Player</title>
+  <meta name="description" content="KILO is an open-source hybrid music player for Android and Android Auto featuring Spotify & YouTube Music import, C++ dual-deck crossfade, on-device AI Karaoke, and synced lyrics." />
   <meta name="theme-color" content="#080E18" />
   <link rel="icon" href="assets/kilo-logo.jpg" type="image/jpeg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <style>
     :root {
-      --bg-canvas: #080E18;
+      --bg: #080E18;
       --bg-elevated: #0D1626;
-      --bg-frost: rgba(143, 185, 224, 0.06);
-      --border-hairline: rgba(185, 215, 244, 0.12);
-      --border-strong: rgba(185, 215, 244, 0.24);
-      --accent-ice: #8FB9E0;
-      --accent-ice-bright: #CBE2F8;
-      --text-primary: #F1F5FA;
-      --text-secondary: #8E9FB5;
-      --text-muted: #5B6D84;
-      --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-      --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
-      --container-max: 1160px;
+      --surface: rgba(13, 22, 38, 0.68);
+      --frost: rgba(143, 185, 224, 0.08);
+      --border: rgba(185, 215, 244, 0.14);
+      --border-hover: rgba(203, 226, 248, 0.42);
+      --ice: #8FB9E0;
+      --ice-bright: #CBE2F8;
+      --ice-glow: rgba(143, 185, 224, 0.24);
+      --text: #F1F5FA;
+      --muted: #8E9FB5;
+      --subtle: #5B6D84;
+      --radius: 22px;
     }
 
     *, *::before, *::after {
@@ -35,120 +35,98 @@
 
     html {
       scroll-behavior: smooth;
-      background-color: var(--bg-canvas);
-      color: var(--text-primary);
-      font-family: var(--font-sans);
-      -webkit-font-smoothing: antialiased;
-      text-rendering: optimizeLegibility;
     }
 
     body {
-      background-color: var(--bg-canvas);
-      color: var(--text-primary);
-      line-height: 1.55;
-      font-size: 15px;
+      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
       overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
     }
 
-    a {
-      color: inherit;
-      text-decoration: none;
+    /* Frosted Ice-Blue Ambient Mesh */
+    .ambient-bg {
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      pointer-events: none;
+      background:
+        radial-gradient(circle at 18% 10%, rgba(143, 185, 224, 0.16), transparent 40%),
+        radial-gradient(circle at 82% 18%, rgba(203, 226, 248, 0.10), transparent 36%),
+        radial-gradient(circle at 50% 88%, rgba(92, 145, 198, 0.10), transparent 46%);
     }
 
-    button {
-      font-family: inherit;
-      cursor: pointer;
-      border: 0;
-      background: none;
-      color: inherit;
+    .container {
+      max-width: 1160px;
+      margin: 0 auto;
+      padding: 0 24px;
     }
 
-    img {
-      display: block;
-      max-width: 100%;
-    }
-
-    .mono {
-      font-family: var(--font-mono);
+    .mono, .tnum {
+      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+      font-feature-settings: "tnum";
       font-variant-numeric: tabular-nums;
     }
 
-    .shell {
+    a { color: inherit; text-decoration: none; }
+    button { font-family: inherit; cursor: pointer; }
+    img { display: block; max-width: 100%; }
+
+    /* Floating Frosted Glass Navbar */
+    .nav-wrap {
+      position: fixed;
+      top: 16px;
+      left: 0;
+      right: 0;
+      z-index: 100;
+      display: flex;
+      justify-content: center;
+      padding: 0 16px;
+    }
+
+    nav {
       width: 100%;
-      max-width: var(--container-max);
-      margin: 0 auto;
-      border-left: 1px solid var(--border-hairline);
-      border-right: 1px solid var(--border-hairline);
-    }
-
-    /* Sticky Navbar */
-    .navbar {
-      position: sticky;
-      top: 0;
-      z-index: 40;
-      height: 60px;
-      background: rgba(8, 14, 24, 0.84);
-      backdrop-filter: blur(14px);
-      -webkit-backdrop-filter: blur(14px);
-      border-bottom: 1px solid var(--border-hairline);
-    }
-
-    .navbar-inner {
-      max-width: var(--container-max);
-      height: 100%;
-      margin: 0 auto;
-      padding: 0 20px;
+      max-width: 1060px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 16px;
-      border-left: 1px solid var(--border-hairline);
-      border-right: 1px solid var(--border-hairline);
+      gap: 14px;
+      padding: 9px 12px 9px 16px;
+      background: rgba(10, 18, 32, 0.72);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      box-shadow: 0 14px 40px rgba(0, 0, 0, 0.45);
     }
 
     .brand {
       display: inline-flex;
       align-items: center;
       gap: 10px;
-      min-width: 0;
+      font-weight: 800;
+      font-size: 1.05rem;
+      letter-spacing: -0.02em;
     }
 
-    .brand-logo-wrap {
+    .brand-logo {
       width: 28px;
       height: 28px;
-      border-radius: 7px;
+      border-radius: 8px;
       overflow: hidden;
-      border: 1px solid var(--border-strong);
+      border: 1px solid var(--border-hover);
       background: var(--bg-elevated);
       display: grid;
       place-items: center;
       flex-shrink: 0;
     }
 
-    .brand-logo-wrap img {
+    .brand-logo img {
       width: 100%;
       height: 100%;
       object-fit: cover;
-    }
-
-    .brand-wordmark {
-      font-weight: 700;
-      font-size: 15px;
-      letter-spacing: -0.02em;
-      color: var(--text-primary);
-    }
-
-    .version-badge {
-      font-family: var(--font-mono);
-      font-size: 11px;
-      font-weight: 500;
-      font-variant-numeric: tabular-nums;
-      color: var(--accent-ice-bright);
-      background: var(--bg-frost);
-      border: 1px solid var(--border-hairline);
-      padding: 2px 7px;
-      border-radius: 4px;
-      white-space: nowrap;
     }
 
     .nav-links {
@@ -158,519 +136,578 @@
     }
 
     .nav-links a {
-      font-size: 13px;
+      color: var(--muted);
+      font-size: 0.9rem;
       font-weight: 500;
-      color: var(--text-secondary);
-      transition: color 0.16s ease;
-      white-space: nowrap;
+      transition: color 0.2s;
     }
 
-    .nav-links a:hover {
-      color: var(--text-primary);
+    .nav-links a:hover { color: var(--ice-bright); }
+
+    .nav-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
     }
 
-    .nav-cta {
+    .btn {
       display: inline-flex;
       align-items: center;
-      gap: 7px;
-      padding: 7px 14px;
-      border-radius: 999px;
-      background: var(--accent-ice-bright);
-      color: var(--bg-canvas);
-      font-size: 13px;
-      font-weight: 600;
-      white-space: nowrap;
-      transition: background-color 0.16s ease, transform 0.16s ease;
-    }
-
-    .nav-cta:hover {
-      background: #E1EFFC;
-    }
-
-    /* Architectural Hero */
-    .hero {
-      border-bottom: 1px solid var(--border-hairline);
-    }
-
-    .hero-grid {
-      display: grid;
-      grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
-    }
-
-    .hero-copy {
-      padding: 56px 40px 48px;
-      border-right: 1px solid var(--border-hairline);
-      display: flex;
-      flex-direction: column;
       justify-content: center;
-      gap: 22px;
-    }
-
-    .eyebrow {
-      display: inline-flex;
-      align-items: center;
-      align-self: flex-start;
       gap: 8px;
-      padding: 5px 10px;
-      border: 1px solid var(--border-hairline);
-      background: var(--bg-frost);
-      backdrop-filter: blur(14px);
-      font-family: var(--font-mono);
-      font-size: 11px;
-      letter-spacing: 0.06em;
-      color: var(--accent-ice);
+      padding: 11px 20px;
+      border-radius: 999px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      border: 1px solid transparent;
+      transition: transform 0.18s cubic-bezier(.22,1,.36,1), box-shadow 0.2s, background 0.2s, border-color 0.2s;
+      white-space: nowrap;
     }
 
-    .eyebrow-dot {
-      width: 6px;
-      height: 6px;
-      border-radius: 50%;
-      background: var(--accent-ice-bright);
-    }
-
-    h1 {
-      font-size: clamp(32px, 4.1vw, 48px);
-      line-height: 1.08;
-      letter-spacing: -0.03em;
-      font-weight: 700;
-      color: var(--text-primary);
-    }
-
-    .hero-sub {
-      font-size: 15.5px;
-      line-height: 1.65;
-      color: var(--text-secondary);
-      max-width: 52ch;
-    }
-
-    .hero-actions {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 12px;
-      padding-top: 4px;
-    }
+    .btn:active { transform: scale(0.96); }
 
     .btn-primary {
-      display: inline-flex;
-      align-items: center;
-      gap: 9px;
-      padding: 12px 18px;
-      background: var(--accent-ice-bright);
-      color: var(--bg-canvas);
-      font-size: 14px;
-      font-weight: 700;
-      border-radius: 6px;
-      transition: background-color 0.16s ease;
+      background: linear-gradient(135deg, var(--ice-bright), var(--ice));
+      color: #080E18;
+      box-shadow: 0 0 24px var(--ice-glow);
     }
 
     .btn-primary:hover {
-      background: #E4F1FD;
+      transform: translateY(-1px);
+      box-shadow: 0 0 36px rgba(203, 226, 248, 0.36);
     }
 
-    .btn-secondary {
+    .btn-ghost {
+      background: var(--frost);
+      border-color: var(--border);
+      color: var(--text);
+      backdrop-filter: blur(14px);
+    }
+
+    .btn-ghost:hover {
+      background: rgba(143, 185, 224, 0.14);
+      border-color: var(--border-hover);
+    }
+
+    .btn-sm { padding: 8px 15px; font-size: 0.84rem; }
+
+    /* Hero */
+    .hero {
+      padding: 136px 0 84px;
+      text-align: center;
+    }
+
+    .pill-badge {
       display: inline-flex;
       align-items: center;
-      gap: 9px;
-      padding: 11px 16px;
-      background: var(--bg-frost);
-      backdrop-filter: blur(14px);
-      border: 1px solid var(--border-hairline);
-      color: var(--text-primary);
-      font-size: 14px;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: var(--frost);
+      border: 1px solid rgba(185, 215, 244, 0.26);
+      color: var(--ice-bright);
+      font-size: 0.82rem;
       font-weight: 600;
-      border-radius: 6px;
-      transition: border-color 0.16s ease, background-color 0.16s ease;
+      margin-bottom: 22px;
+      backdrop-filter: blur(12px);
     }
 
-    .btn-secondary:hover {
-      border-color: var(--border-strong);
-      background: rgba(143, 185, 224, 0.11);
+    .pill-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--ice-bright);
+      box-shadow: 0 0 10px var(--ice-bright);
+      animation: pulse 2s infinite;
     }
 
-    .star-pill {
-      font-family: var(--font-mono);
-      font-size: 11px;
-      font-variant-numeric: tabular-nums;
-      color: var(--accent-ice-bright);
-      padding-left: 8px;
-      border-left: 1px solid var(--border-hairline);
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.84); }
     }
 
-    .hero-meta-bar {
+    h1 {
+      font-size: clamp(2.4rem, 5.6vw, 4.25rem);
+      font-weight: 800;
+      letter-spacing: -0.04em;
+      line-height: 1.06;
+      margin-bottom: 20px;
+      background: linear-gradient(180deg, #F1F5FA 35%, #8FB9E0 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .hero h1 span {
+      background: linear-gradient(90deg, #CBE2F8, #8FB9E0, #F1F5FA);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .hero-sub {
+      max-width: 660px;
+      margin: 0 auto 32px;
+      color: var(--muted);
+      font-size: clamp(1rem, 2vw, 1.13rem);
+    }
+
+    .hero-cta {
       display: flex;
       flex-wrap: wrap;
-      gap: 18px;
-      padding-top: 8px;
-      border-top: 1px solid var(--border-hairline);
-      font-family: var(--font-mono);
-      font-size: 11.5px;
-      color: var(--text-muted);
+      justify-content: center;
+      gap: 12px;
+      margin-bottom: 24px;
     }
 
-    .hero-meta-bar span strong {
-      color: var(--text-secondary);
-      font-weight: 500;
-    }
-
-    /* Stage Switcher */
-    .hero-stage {
-      background: var(--bg-elevated);
+    .hero-stats {
       display: flex;
-      flex-direction: column;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 20px;
+      color: var(--muted);
+      font-size: 0.86rem;
+      margin-bottom: 50px;
     }
 
-    .stage-tabs {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      border-bottom: 1px solid var(--border-hairline);
+    .hero-stats strong { color: var(--ice-bright); font-weight: 600; }
+
+    /* Interactive 3D Device Showcase */
+    .showcase-stage {
+      max-width: 960px;
+      margin: 0 auto;
     }
 
-    .stage-tab {
-      padding: 13px 12px;
-      font-size: 12.5px;
+    .screen-tabs {
+      display: inline-flex;
+      gap: 6px;
+      padding: 6px;
+      background: rgba(13, 22, 38, 0.84);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      margin-bottom: 26px;
+      flex-wrap: wrap;
+      justify-content: center;
+      backdrop-filter: blur(14px);
+    }
+
+    .tab-btn {
+      background: transparent;
+      border: none;
+      color: var(--muted);
+      padding: 8px 16px;
+      border-radius: 999px;
+      font-size: 0.86rem;
       font-weight: 600;
-      color: var(--text-secondary);
-      border-right: 1px solid var(--border-hairline);
-      text-align: center;
-      transition: background-color 0.15s ease, color 0.15s ease;
+      transition: all 0.2s;
     }
 
-    .stage-tab:last-child {
-      border-right: 0;
+    .tab-btn.active {
+      background: rgba(143, 185, 224, 0.18);
+      color: var(--ice-bright);
+      box-shadow: inset 0 0 0 1px rgba(203, 226, 248, 0.35);
     }
 
-    .stage-tab[aria-selected="true"] {
-      background: var(--bg-frost);
-      color: var(--accent-ice-bright);
-      box-shadow: inset 0 -2px 0 var(--accent-ice-bright);
-    }
-
-    .stage-viewport {
+    .device-frame {
       position: relative;
-      flex: 1;
-      min-height: 410px;
-      padding: 22px;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 14px;
-      background:
-        linear-gradient(to right, rgba(185, 215, 244, 0.03) 1px, transparent 1px),
-        linear-gradient(to bottom, rgba(185, 215, 244, 0.03) 1px, transparent 1px);
-      background-size: 28px 28px;
-    }
-
-    .stage-frame {
-      width: 100%;
-      max-height: 360px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
+      margin: 0 auto;
+      max-width: 780px;
+      background: linear-gradient(160deg, rgba(20, 33, 56, 0.92), rgba(8, 14, 24, 0.96));
+      border-radius: 28px;
+      padding: 14px;
+      border: 1.5px solid rgba(203, 226, 248, 0.18);
+      box-shadow:
+        0 30px 90px rgba(0, 0, 0, 0.72),
+        0 0 70px rgba(143, 185, 224, 0.14);
+      transition: transform 0.22s ease-out;
       cursor: zoom-in;
-      border: 1px solid var(--border-hairline);
-      background: var(--bg-canvas);
-      padding: 8px;
-      overflow: hidden;
     }
 
-    .stage-frame img {
-      max-height: 342px;
-      width: auto;
+    .device-screen {
+      width: 100%;
+      height: 430px;
+      border-radius: 18px;
+      overflow: hidden;
+      background: #060b14;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 1px solid var(--border);
+    }
+
+    .device-screen img {
+      width: 100%;
+      height: 100%;
       object-fit: contain;
-      transition: opacity 0.18s ease;
+      transition: opacity 0.25s ease;
     }
 
     .stage-caption {
-      width: 100%;
+      margin-top: 12px;
       display: flex;
+      justify-content: space-between;
       align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      font-size: 12px;
-      color: var(--text-secondary);
+      padding: 0 6px;
+      font-size: 0.82rem;
+      color: var(--muted);
     }
 
-    .stage-caption .mono {
-      color: var(--accent-ice);
-      font-size: 11px;
+    /* Section Headers */
+    section { padding: 80px 0; }
+
+    .section-head {
+      text-align: center;
+      max-width: 680px;
+      margin: 0 auto 48px;
     }
 
-    /* 4-Column Feature Grid */
-    .feature-grid {
-      display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-      border-bottom: 1px solid var(--border-hairline);
-    }
-
-    .feature-cell {
-      padding: 28px 24px;
-      border-right: 1px solid var(--border-hairline);
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
-
-    .feature-cell:last-child {
-      border-right: 0;
-    }
-
-    .cell-kicker {
-      font-family: var(--font-mono);
-      font-size: 11px;
-      color: var(--accent-ice);
-      letter-spacing: 0.04em;
-    }
-
-    .feature-cell h3 {
-      font-size: 16px;
+    .eyebrow {
+      color: var(--ice);
+      font-size: 0.78rem;
       font-weight: 700;
-      letter-spacing: -0.02em;
-      color: var(--text-primary);
-    }
-
-    .feature-cell p {
-      font-size: 13.5px;
-      color: var(--text-secondary);
-      line-height: 1.6;
-    }
-
-    /* Hybrid Architecture Section */
-    .section-header {
-      padding: 36px 32px 26px;
-      border-bottom: 1px solid var(--border-hairline);
-      display: flex;
-      flex-wrap: wrap;
-      align-items: flex-end;
-      justify-content: space-between;
-      gap: 16px;
-    }
-
-    .section-label {
-      font-family: var(--font-mono);
-      font-size: 11px;
-      letter-spacing: 0.08em;
+      letter-spacing: 0.12em;
       text-transform: uppercase;
-      color: var(--accent-ice);
-      margin-bottom: 8px;
+      margin-bottom: 10px;
+      font-family: 'JetBrains Mono', monospace;
     }
 
     h2 {
-      font-size: clamp(22px, 2.8vw, 30px);
+      font-size: clamp(1.85rem, 4vw, 2.7rem);
+      font-weight: 800;
       letter-spacing: -0.03em;
-      font-weight: 700;
-      color: var(--text-primary);
+      margin-bottom: 12px;
     }
 
-    .section-sub {
-      font-size: 14px;
-      color: var(--text-secondary);
-      max-width: 56ch;
-    }
+    .section-head p { color: var(--muted); font-size: 1rem; }
 
-    .arch-grid {
+    /* Frosted Bento Grid */
+    .bento-grid {
       display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      border-bottom: 1px solid var(--border-hairline);
+      grid-template-columns: repeat(12, 1fr);
+      gap: 18px;
     }
 
-    .arch-col {
-      padding: 32px;
-      border-right: 1px solid var(--border-hairline);
-      display: flex;
-      flex-direction: column;
-      gap: 14px;
+    .card {
+      position: relative;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 28px;
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      overflow: hidden;
+      transition: border-color 0.25s, transform 0.25s, box-shadow 0.25s;
     }
 
-    .arch-col:last-child {
-      border-right: 0;
+    .card:hover {
+      border-color: var(--border-hover);
+      transform: translateY(-3px);
+      box-shadow: 0 18px 46px rgba(0, 0, 0, 0.35);
     }
 
-    .arch-col h3 {
-      font-size: 17px;
+    .span-7 { grid-column: span 7; }
+    .span-5 { grid-column: span 5; }
+    .span-6 { grid-column: span 6; }
+
+    .card-icon {
+      width: 42px;
+      height: 42px;
+      border-radius: 12px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(143, 185, 224, 0.14);
+      border: 1px solid rgba(203, 226, 248, 0.26);
+      color: var(--ice-bright);
+      margin-bottom: 16px;
+    }
+
+    .card h3 {
+      font-size: 1.22rem;
       font-weight: 700;
       letter-spacing: -0.02em;
+      margin-bottom: 10px;
     }
 
-    .arch-col p {
-      font-size: 14px;
-      color: var(--text-secondary);
-      line-height: 1.65;
+    .card p { color: var(--muted); font-size: 0.94rem; }
+
+    /* Interactive Karaoke Slider inside Bento Card */
+    .karaoke-demo {
+      margin-top: 20px;
+      padding: 16px;
+      border-radius: 16px;
+      background: rgba(6, 11, 20, 0.72);
+      border: 1px solid var(--border);
     }
 
-    .arch-spec {
-      margin-top: 4px;
-      border-top: 1px solid var(--border-hairline);
-      padding-top: 12px;
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+    .karaoke-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.84rem;
+      margin-bottom: 10px;
       gap: 10px;
-      font-family: var(--font-mono);
-      font-size: 11.5px;
-      color: var(--text-secondary);
     }
 
-    .arch-spec div {
-      background: var(--bg-elevated);
-      border: 1px solid var(--border-hairline);
-      padding: 8px 10px;
+    .karaoke-pill {
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(143, 185, 224, 0.16);
+      border: 1px solid rgba(203, 226, 248, 0.25);
+      color: var(--ice-bright);
+      font-weight: 600;
+      font-size: 0.78rem;
     }
 
-    .arch-spec span {
-      display: block;
-      font-size: 10px;
-      color: var(--text-muted);
-      margin-bottom: 2px;
+    .slider {
+      width: 100%;
+      accent-color: var(--ice-bright);
+      cursor: pointer;
     }
 
-    /* Filterable Interface & Android Auto Gallery */
-    .filter-bar {
+    /* Interactive Crossfade Curve Demo */
+    .deck-bars {
+      margin-top: 16px;
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+    }
+
+    .deck-meter {
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: rgba(6, 11, 20, 0.7);
+      border: 1px solid var(--border);
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+
+    .deck-track {
+      height: 5px;
+      margin-top: 7px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.08);
+      overflow: hidden;
+    }
+
+    .deck-fill {
+      height: 100%;
+      background: linear-gradient(90deg, var(--ice), var(--ice-bright));
+      border-radius: 999px;
+      transition: width 0.15s ease;
+    }
+
+    .tag-row {
       display: flex;
       flex-wrap: wrap;
       gap: 8px;
+      margin-top: 18px;
+    }
+
+    .mini-tag {
+      padding: 5px 11px;
+      border-radius: 999px;
+      background: var(--frost);
+      border: 1px solid var(--border);
+      font-size: 0.78rem;
+      color: var(--ice-bright);
+      font-weight: 500;
+    }
+
+    /* Filterable Screenshot Gallery */
+    .filter-bar {
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 30px;
     }
 
     .filter-pill {
       display: inline-flex;
       align-items: center;
-      gap: 7px;
-      padding: 7px 13px;
-      border: 1px solid var(--border-hairline);
-      background: var(--bg-elevated);
-      color: var(--text-secondary);
-      font-size: 12.5px;
-      font-weight: 600;
+      gap: 8px;
+      padding: 9px 16px;
       border-radius: 999px;
-      transition: all 0.15s ease;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 0.86rem;
+      font-weight: 600;
+      backdrop-filter: blur(12px);
+      transition: all 0.2s;
+    }
+
+    .filter-pill:hover {
+      border-color: var(--border-hover);
+      color: var(--text);
     }
 
     .filter-pill[aria-pressed="true"] {
-      background: var(--accent-ice-bright);
-      color: var(--bg-canvas);
-      border-color: var(--accent-ice-bright);
-    }
-
-    .filter-count {
-      font-family: var(--font-mono);
-      font-size: 11px;
-      font-variant-numeric: tabular-nums;
-      opacity: 0.85;
+      background: linear-gradient(135deg, var(--ice-bright), var(--ice));
+      color: #080E18;
+      border-color: transparent;
+      box-shadow: 0 0 20px var(--ice-glow);
     }
 
     .gallery-grid {
       display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-      border-bottom: 1px solid var(--border-hairline);
+      grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+      gap: 18px;
     }
 
-    .gallery-card {
-      border-right: 1px solid var(--border-hairline);
-      border-bottom: 1px solid var(--border-hairline);
-      background: var(--bg-canvas);
-      display: flex;
-      flex-direction: column;
+    .shot-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 12px;
+      backdrop-filter: blur(12px);
       cursor: zoom-in;
-      transition: background-color 0.16s ease;
+      transition: transform 0.22s, border-color 0.22s, box-shadow 0.22s;
+      text-align: left;
+      color: inherit;
     }
 
-    .gallery-card:hover {
-      background: var(--bg-elevated);
+    .shot-card:hover {
+      transform: translateY(-4px);
+      border-color: var(--border-hover);
+      box-shadow: 0 16px 36px rgba(0, 0, 0, 0.4);
     }
 
-    .gallery-thumb {
+    .shot-img-wrap {
       aspect-ratio: 16 / 11;
-      background: var(--bg-elevated);
-      border-bottom: 1px solid var(--border-hairline);
+      border-radius: 14px;
       overflow: hidden;
+      background: #060b14;
       display: flex;
       align-items: center;
       justify-content: center;
-      padding: 8px;
+      margin-bottom: 12px;
+      border: 1px solid rgba(185, 215, 244, 0.08);
+      padding: 6px;
     }
 
-    .gallery-thumb img {
+    .shot-img-wrap img {
       width: 100%;
       height: 100%;
       object-fit: contain;
     }
 
-    .gallery-meta {
-      padding: 12px 14px;
+    .shot-footer {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 8px;
+      padding: 0 4px;
     }
 
-    .gallery-title {
-      font-size: 13px;
+    .shot-caption {
+      font-size: 0.88rem;
       font-weight: 600;
-      color: var(--text-primary);
+      color: var(--text);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
     }
 
-    .gallery-tag {
-      font-family: var(--font-mono);
-      font-size: 10px;
-      color: var(--accent-ice);
-      border: 1px solid var(--border-hairline);
-      padding: 2px 6px;
-      border-radius: 3px;
+    .shot-tag {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.7rem;
+      color: var(--ice-bright);
+      background: var(--frost);
+      border: 1px solid var(--border);
+      padding: 2px 8px;
+      border-radius: 999px;
       flex-shrink: 0;
     }
 
-    /* Direct Downloader & Install Guide */
-    .download-grid {
-      display: grid;
-      grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
-      border-bottom: 1px solid var(--border-hairline);
+    /* Video Trailer Shell */
+    .video-shell {
+      position: relative;
+      max-width: 920px;
+      margin: 0 auto;
+      aspect-ratio: 16 / 9;
+      border-radius: 24px;
+      overflow: hidden;
+      background: #060b14;
+      border: 1.5px solid rgba(203, 226, 248, 0.22);
+      box-shadow:
+        0 26px 80px rgba(0, 0, 0, 0.7),
+        0 0 60px rgba(143, 185, 224, 0.14);
     }
 
-    .download-card {
-      padding: 36px 32px;
-      border-right: 1px solid var(--border-hairline);
+    .video-shell video {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+    }
+
+    /* Direct APK Download & Release Notes */
+    .release-box {
+      max-width: 920px;
+      margin: 0 auto;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 32px;
+      backdrop-filter: blur(16px);
+    }
+
+    .release-top {
       display: flex;
-      flex-direction: column;
-      gap: 20px;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      padding-bottom: 20px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 20px;
     }
 
-    .release-meta-grid {
+    .release-meta {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .version-chip {
+      font-family: 'JetBrains Mono', monospace;
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: rgba(143, 185, 224, 0.16);
+      color: var(--ice-bright);
+      border: 1px solid rgba(203, 226, 248, 0.32);
+      font-size: 0.84rem;
+      font-weight: 600;
+    }
+
+    .release-specs {
       display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      border: 1px solid var(--border-hairline);
-      background: var(--bg-elevated);
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+      margin-bottom: 20px;
     }
 
-    .release-meta-cell {
+    .spec-box {
       padding: 12px 14px;
-      border-right: 1px solid var(--border-hairline);
-      border-bottom: 1px solid var(--border-hairline);
+      border-radius: 14px;
+      background: rgba(6, 11, 20, 0.65);
+      border: 1px solid var(--border);
     }
 
-    .release-meta-cell:nth-child(2n) {
-      border-right: 0;
-    }
-
-    .release-meta-cell:nth-last-child(-n+2) {
-      border-bottom: 0;
-    }
-
-    .release-meta-label {
-      font-family: var(--font-mono);
-      font-size: 10.5px;
-      color: var(--text-muted);
+    .spec-label {
+      font-size: 0.7rem;
+      color: var(--subtle);
       text-transform: uppercase;
-      letter-spacing: 0.05em;
+      letter-spacing: 0.06em;
+      font-family: 'JetBrains Mono', monospace;
       margin-bottom: 4px;
     }
 
-    .release-meta-val {
-      font-family: var(--font-mono);
-      font-size: 13px;
-      color: var(--text-primary);
+    .spec-val {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.85rem;
+      color: var(--text);
       word-break: break-all;
     }
 
@@ -679,120 +716,93 @@
       flex-wrap: wrap;
       gap: 8px;
       align-items: center;
+      margin-bottom: 18px;
     }
 
     .abi-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 6px 11px;
-      border: 1px solid var(--border-hairline);
-      background: var(--bg-frost);
-      font-family: var(--font-mono);
-      font-size: 11.5px;
-      color: var(--accent-ice-bright);
-      border-radius: 4px;
-      transition: border-color 0.15s ease;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: var(--frost);
+      border: 1px solid var(--border);
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.76rem;
+      color: var(--ice-bright);
+      transition: border-color 0.2s;
     }
 
-    .abi-pill:hover {
-      border-color: var(--accent-ice-bright);
+    .abi-pill:hover { border-color: var(--ice-bright); }
+
+    .release-notes {
+      color: #cbd5e1;
+      font-size: 0.94rem;
+      line-height: 1.7;
+      max-height: 360px;
+      overflow-y: auto;
+      padding-right: 8px;
     }
 
-    .install-steps {
-      padding: 36px 32px;
-      background: var(--bg-elevated);
-      display: flex;
-      flex-direction: column;
-      gap: 18px;
-    }
-
-    .install-step {
-      padding: 14px 16px;
-      border: 1px solid var(--border-hairline);
-      background: var(--bg-canvas);
-      display: flex;
-      flex-direction: column;
-      gap: 5px;
-    }
-
-    .install-step h4 {
-      font-size: 14px;
-      font-weight: 700;
-      color: var(--text-primary);
-    }
-
-    .install-step p {
-      font-size: 13px;
-      color: var(--text-secondary);
-      line-height: 1.55;
-    }
-
-    /* Footer */
-    footer {
-      max-width: var(--container-max);
+    /* FAQ Accordion */
+    .faq-list {
+      max-width: 820px;
       margin: 0 auto;
-      padding: 26px 32px;
-      border-left: 1px solid var(--border-hairline);
-      border-right: 1px solid var(--border-hairline);
+      display: grid;
+      gap: 12px;
+    }
+
+    details {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 18px 22px;
+      backdrop-filter: blur(12px);
+      transition: border-color 0.2s;
+    }
+
+    details:hover { border-color: var(--border-hover); }
+
+    summary {
+      font-weight: 600;
+      cursor: pointer;
+      list-style: none;
       display: flex;
-      flex-wrap: wrap;
-      align-items: center;
       justify-content: space-between;
-      gap: 16px;
-      font-size: 13px;
-      color: var(--text-secondary);
+      align-items: center;
+      gap: 12px;
     }
 
-    .footer-links {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 20px;
+    summary::after {
+      content: "+";
+      color: var(--ice-bright);
+      font-size: 1.25rem;
+      font-weight: 500;
     }
 
-    .footer-links a:hover {
-      color: var(--accent-ice-bright);
-    }
+    details[open] summary::after { content: "\2212"; }
+    details p { margin-top: 12px; color: var(--muted); font-size: 0.93rem; }
 
     /* Lightbox */
     .lightbox {
       position: fixed;
       inset: 0;
-      z-index: 100;
+      z-index: 200;
       background: rgba(5, 9, 16, 0.92);
-      backdrop-filter: blur(14px);
+      backdrop-filter: blur(16px);
       display: none;
       flex-direction: column;
       justify-content: space-between;
       padding: 20px;
     }
 
-    .lightbox.open {
-      display: flex;
-    }
+    .lightbox.open { display: flex; }
 
-    .lightbox-top {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 16px;
-      max-width: 1160px;
+    .lightbox-bar {
+      max-width: 1120px;
       width: 100%;
       margin: 0 auto;
-    }
-
-    .lightbox-btn {
-      padding: 8px 13px;
-      border: 1px solid var(--border-strong);
-      background: var(--bg-elevated);
-      color: var(--text-primary);
-      font-size: 13px;
-      font-weight: 600;
-      border-radius: 4px;
-    }
-
-    .lightbox-btn:hover {
-      border-color: var(--accent-ice-bright);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
     }
 
     .lightbox-stage {
@@ -800,367 +810,411 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      gap: 16px;
-      max-width: 1160px;
-      width: 100%;
-      margin: 14px auto;
+      gap: 14px;
       min-height: 0;
+      margin: 14px auto;
+      max-width: 1120px;
+      width: 100%;
     }
 
     .lightbox-stage img {
       max-height: calc(100vh - 150px);
       max-width: calc(100vw - 140px);
       object-fit: contain;
-      border: 1px solid var(--border-hairline);
-      background: var(--bg-canvas);
+      border-radius: 16px;
+      border: 1px solid var(--border);
+      background: #060b14;
     }
 
-    .lightbox-bottom {
-      max-width: 1160px;
-      width: 100%;
-      margin: 0 auto;
+    /* Footer */
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 42px 0 54px;
+      color: var(--muted);
+      font-size: 0.88rem;
+    }
+
+    .footer-inner {
       display: flex;
+      flex-wrap: wrap;
       justify-content: space-between;
       align-items: center;
-      font-size: 13px;
-      color: var(--text-secondary);
+      gap: 18px;
     }
 
-    @media (max-width: 980px) {
-      .hero-grid,
-      .arch-grid,
-      .download-grid {
-        grid-template-columns: 1fr;
-      }
+    .footer-links { display: flex; flex-wrap: wrap; gap: 20px; }
+    .footer-links a:hover { color: var(--ice-bright); }
 
-      .hero-copy,
-      .arch-col,
-      .download-card {
-        border-right: 0;
-        border-bottom: 1px solid var(--border-hairline);
-      }
-
-      .feature-grid {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-      }
-
-      .feature-cell:nth-child(2n) {
-        border-right: 0;
-      }
-
-      .feature-cell:nth-child(-n+2) {
-        border-bottom: 1px solid var(--border-hairline);
-      }
-
-      .gallery-grid {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-      }
+    @media (max-width: 880px) {
+      .nav-links { display: none; }
+      .span-7, .span-5, .span-6 { grid-column: span 12; }
+      .release-specs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .device-screen { height: 320px; }
     }
 
-    @media (max-width: 640px) {
-      .nav-links {
-        display: none;
-      }
-
-      .hero-copy {
-        padding: 34px 20px;
-      }
-
-      .section-header,
-      .arch-col,
-      .download-card,
-      .install-steps {
-        padding: 24px 20px;
-      }
-
-      .feature-grid,
-      .gallery-grid,
-      .release-meta-grid,
-      .arch-spec {
-        grid-template-columns: 1fr;
-      }
-
-      .feature-cell,
-      .gallery-card,
-      .release-meta-cell {
-        border-right: 0;
-      }
-
-      .feature-cell {
-        border-bottom: 1px solid var(--border-hairline);
-      }
-
-      .feature-cell:last-child {
-        border-bottom: 0;
-      }
-
-      .lightbox-stage img {
-        max-width: calc(100vw - 40px);
-      }
+    @media (max-width: 560px) {
+      .release-specs { grid-template-columns: 1fr; }
+      .lightbox-stage img { max-width: calc(100vw - 36px); }
     }
   </style>
 </head>
 <body>
+  <div class="ambient-bg"></div>
 
-  <header class="navbar">
-    <div class="navbar-inner">
-      <a href="#" class="brand" aria-label="KILO Home">
-        <span class="brand-logo-wrap">
+  <!-- Floating Frosted Glass Navbar -->
+  <div class="nav-wrap">
+    <nav>
+      <a href="#" class="brand">
+        <span class="brand-logo">
           <img src="assets/kilo-logo.jpg" alt="KILO Logo" onerror="this.style.display='none'; this.nextElementSibling.style.display='block';" />
           <svg style="display:none" width="20" height="20" viewBox="0 0 108 108" fill="none" aria-hidden="true">
             <circle cx="54" cy="54" r="9" fill="#CBE2F8"/>
             <path d="M54 62V84M46 49L32 42M62 49L76 42" stroke="#CBE2F8" stroke-width="7" stroke-linecap="round"/>
             <path d="M44 82A28 28 0 0 1 28 66M64 82A28 28 0 0 0 80 66" stroke="#8FB9E0" stroke-width="6" stroke-linecap="round"/>
-            <path d="M54 18V27M45 20L47 28M37 24L41 31M30 30L35 36M24 38L31 42M21 47L28 49M63 20L61 28M71 24L67 31M78 30L73 36M84 38L77 42M87 47L80 49" stroke="#CBE2F8" stroke-width="5" stroke-linecap="round"/>
           </svg>
         </span>
-        <span class="brand-wordmark">KILO</span>
-        <span class="version-badge" id="nav-version">v3.7.1</span>
+        <span>KILO</span>
       </a>
 
-      <nav class="nav-links" aria-label="Primary Navigation">
-        <a href="#hybrid-engine">Hybrid Engine</a>
-        <a href="#interface">Interface</a>
-        <a href="#interface" data-jump-filter="auto">Android Auto</a>
-        <a href="https://github.com/KineticFusion/Kilo-An-Android-Auto-Music-Player" target="_blank" rel="noopener noreferrer">GitHub</a>
-      </nav>
+      <div class="nav-links">
+        <a href="#features">Features</a>
+        <a href="#gallery">Screenshots</a>
+        <a href="#video">Trailer</a>
+        <a href="#releases">Download</a>
+        <a href="#faq">FAQ</a>
+      </div>
 
-      <a href="#download" class="nav-cta" id="nav-download-btn">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-        <span>Download APK</span>
+      <div class="nav-actions">
+        <a class="btn btn-ghost btn-sm" id="nav-github" href="https://github.com/KineticFusion/Kilo-An-Android-Auto-Music-Player" target="_blank" rel="noopener noreferrer">
+          &#9733; <span id="star-count" class="tnum">GitHub</span>
+        </a>
+        <a class="btn btn-primary btn-sm" id="nav-download" href="#releases">Download APK</a>
+      </div>
+    </nav>
+  </div>
+
+  <!-- Hero -->
+  <header class="hero">
+    <div class="container">
+      <a href="#releases" class="pill-badge">
+        <span class="pill-dot"></span>
+        <span id="hero-version">v3.7.1 &middot; Direct APK</span>
       </a>
+
+      <h1>Spotify &amp; YouTube Music.<br /><span>Built for phone &amp; car.</span></h1>
+      <p class="hero-sub">
+        KILO is an open-source hybrid music player for Android and Android Auto featuring tokenless Spotify import, C++ dual-deck crossfade, on-device AI Karaoke, and live synced lyrics.
+      </p>
+
+      <div class="hero-cta">
+        <a id="hero-apk-btn" href="https://github.com/KineticFusion/Kilo-An-Android-Auto-Music-Player/releases/latest" class="btn btn-primary">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <span id="hero-apk-label">Direct Download APK</span>
+        </a>
+        <a href="https://github.com/KineticFusion/Kilo-An-Android-Auto-Music-Player" target="_blank" rel="noopener noreferrer" class="btn btn-ghost">
+          View on GitHub &#8599;
+        </a>
+      </div>
+
+      <div class="hero-stats tnum">
+        <span><strong>GPL-3.0</strong> Open Source</span>
+        <span>&middot;</span>
+        <span><strong>Android 7.0+</strong> &amp; Android Auto</span>
+        <span>&middot;</span>
+        <span><strong>16 KB</strong> ELF Aligned</span>
+        <span>&middot;</span>
+        <span><strong id="download-count">Latest</strong> GitHub Release</span>
+      </div>
+
+      <!-- Interactive Device Showcase with 3D Tilt -->
+      <div class="showcase-stage">
+        <div class="screen-tabs" role="tablist" aria-label="App Screen Preview">
+          <button class="tab-btn active" data-screen="home">Home Hub</button>
+          <button class="tab-btn" data-screen="player">Now Playing</button>
+          <button class="tab-btn" data-screen="karaoke">Sing Mixer</button>
+          <button class="tab-btn" data-screen="auto">Android Auto</button>
+        </div>
+
+        <div class="device-frame" id="tilt-device" title="Click to zoom screenshot">
+          <div class="device-screen">
+            <img id="stage-img" src="assets/screenshots/main/home_quickpicks.png" alt="KILO Home Hub" />
+          </div>
+          <div class="stage-caption">
+            <span id="stage-label">Home &amp; Quick Picks</span>
+            <span class="mono" id="stage-file">main/home_quickpicks.png &middot; Click to expand</span>
+          </div>
+        </div>
+      </div>
     </div>
   </header>
 
-  <main class="shell">
-    <!-- Hero -->
-    <section class="hero">
-      <div class="hero-grid">
-        <div class="hero-copy">
-          <div class="eyebrow">
-            <span class="eyebrow-dot"></span>
-            <span>OPEN-SOURCE ANDROID &amp; ANDROID AUTO CLIENT &middot; GPL-3.0</span>
-          </div>
-          <h1>Spotify &amp; YouTube Music, united in one native client.</h1>
-          <p class="hero-sub">
-            Import playlists and Liked Songs with zero token friction, stream via InnerTube with JIT queue lookahead, and drive safely with native Android Auto integration.
-          </p>
-          <div class="hero-actions">
-            <a href="#download" class="btn-primary" id="hero-download-btn">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-              <span id="hero-download-label">Download APK</span>
-            </a>
-            <a href="https://github.com/KineticFusion/Kilo-An-Android-Auto-Music-Player" target="_blank" rel="noopener noreferrer" class="btn-secondary">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.57.11.78-.25.78-.55v-2.1c-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.25.45-2.28 1.19-3.08-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.78 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.8 1.19 1.83 1.19 3.08 0 4.41-2.69 5.39-5.25 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.79.55A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/></svg>
-              <span>Source on GitHub</span>
-              <span class="star-pill" id="github-stars">&mdash; stars</span>
-            </a>
-          </div>
-          <div class="hero-meta-bar">
-            <span><strong>MIN SDK</strong> Android 7.0 (API 24)</span>
-            <span><strong>AUDIO</strong> C++20 Oboe Dual-Deck</span>
-            <span><strong>STEMS</strong> MDX-Net &amp; Spleeter ONNX</span>
-            <span><strong>16 KB</strong> ELF Page-Aligned</span>
-          </div>
-        </div>
+  <!-- Interactive Bento Grid Features -->
+  <section id="features">
+    <div class="container">
+      <div class="section-head">
+        <div class="eyebrow">Core Architecture</div>
+        <h2>Native audio engine. Zero paywalls.</h2>
+        <p>Built with Jetpack Compose, C++20 Oboe dual-deck mixing, ONNX vocal stems, and full Android Auto parity.</p>
+      </div>
 
-        <div class="hero-stage">
-          <div class="stage-tabs" role="tablist" aria-label="Interface Stage Preview">
-            <button class="stage-tab" role="tab" aria-selected="true" data-stage="tablet">Tablet Hub</button>
-            <button class="stage-tab" role="tab" aria-selected="false" data-stage="sing">Sing Mixer &amp; Player</button>
-            <button class="stage-tab" role="tab" aria-selected="false" data-stage="auto">Android Auto</button>
+      <div class="bento-grid">
+        <!-- Interactive Card 1: AI Karaoke Mixer -->
+        <div class="card span-7">
+          <div class="card-icon">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
           </div>
-          <div class="stage-viewport">
-            <div class="stage-frame" id="stage-frame" title="Click to expand screenshot">
-              <img id="stage-img" src="assets/screenshots/main/home_quickpicks.png" alt="KILO Tablet Hub and Quick Picks interface" />
+          <h3>Background AI Karaoke &amp; Recording Upscaler</h3>
+          <p>
+            Strip vocals on-device using MDX-Net Lite &amp; Spleeter 2-Stems FP16 ONNX with cancellable background progress, per-song pitch memory, and post-recording AI vocal enhancement.
+          </p>
+
+          <div class="karaoke-demo">
+            <div class="karaoke-row">
+              <span>Interactive Vocal Removal Preview</span>
+              <span class="karaoke-pill tnum" id="demo-percent">Vocals 15% &middot; Backing 100%</span>
             </div>
-            <div class="stage-caption">
-              <span id="stage-title">Home Quick Picks &amp; Adaptive Hub</span>
-              <span class="mono" id="stage-path">main/home_quickpicks.png &middot; Click to zoom</span>
+            <input type="range" min="0" max="100" value="85" class="slider" id="karaoke-slider" aria-label="Vocal removal slider" />
+            <div class="karaoke-row" style="margin-top: 8px; margin-bottom: 0; color: var(--muted); font-size: 0.78rem;">
+              <span>Original Audio</span>
+              <span>Full Instrumental</span>
             </div>
           </div>
         </div>
-      </div>
-    </section>
 
-    <!-- 4-Column Feature Grid -->
-    <section class="feature-grid" aria-label="Core Capabilities">
-      <article class="feature-cell">
-        <span class="cell-kicker">01 &middot; HYBRID BRIDGE</span>
-        <h3>Hybrid Spotify + YTM Bridge</h3>
-        <p>Tokenless playlist and album ingestion, <code>YourLibrary.json</code> snapshot import, and sliding-window <code>-1</code> to <code>+3</code> queue lookahead resolution.</p>
-      </article>
-      <article class="feature-cell">
-        <span class="cell-kicker">02 &middot; IN-VEHICLE</span>
-        <h3>Native Android Auto</h3>
-        <p>Full <code>MediaLibraryService</code> browse tree with Home, Browse, Radio, and Library tabs, Coolwalk split-screen support, and steering-wheel controls.</p>
-      </article>
-      <article class="feature-cell">
-        <span class="cell-kicker">03 &middot; NATIVE AUDIO</span>
-        <h3>C++ Dual-Deck Mixer &amp; AI Vocals</h3>
-        <p>True dual-deck crossfade with Automix EQ sweep, real-time MDX-Net Lite vocal removal, pitch shifting, and Hi-Res FLAC/Opus playback.</p>
-      </article>
-      <article class="feature-cell">
-        <span class="cell-kicker">04 &middot; LYRICS &amp; STATS</span>
-        <h3>Synced Lyrics &amp; Music DNA</h3>
-        <p>Line-by-line karaoke lyrics with English script romanization, offline playlist caching, Discord Rich Presence, and local listening stats.</p>
-      </article>
-    </section>
-
-    <!-- Hybrid Architecture Breakdown -->
-    <section id="hybrid-engine">
-      <div class="section-header">
-        <div>
-          <div class="section-label">Hybrid Architecture</div>
-          <h2>Zero-friction import meets instant stream resolution.</h2>
-        </div>
-        <p class="section-sub">
-          KILO decouples catalog metadata from audio delivery so imported Spotify libraries resolve deterministically without external API keys.
-        </p>
-      </div>
-      <div class="arch-grid">
-        <div class="arch-col">
-          <span class="cell-kicker">01 &middot; INGESTION &amp; METADATA SNAPSHOTS</span>
-          <h3>Tokenless Library &amp; Playlist Snapshots</h3>
+        <!-- Card 2: Spotify + YTM Hybrid Bridge -->
+        <div class="card span-5">
+          <div class="card-icon">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M8 14.5c2.5-1 5.5-1 8 0"/><path d="M7 11.5c3-1.2 7-1.2 10 0"/><path d="M6.5 8.5c3.5-1.3 7.5-1.3 11 0"/></svg>
+          </div>
+          <h3>Hybrid Spotify + YouTube Music</h3>
           <p>
-            Playlists, albums, and Liked Songs are parsed into local metadata snapshots from Spotify web embeds, GraphQL session cookies, or exported <code>YourLibrary.json</code> files. Tracks remain browsable offline with zero rate-limit lockouts.
+            Import Spotify Liked Songs and playlists via cookie login, public links, or <code>YourLibrary.json</code>. Duration-scored <code>TrackMatcher</code> resolves placeholder IDs to instant streams.
           </p>
-          <div class="arch-spec">
-            <div><span>INPUTS</span>Spotify Links, Cookie, JSON</div>
-            <div><span>QUEUE WINDOW</span>-1 to +3 JIT Lookahead</div>
+          <div class="tag-row">
+            <span class="mini-tag">Spotify Import</span>
+            <span class="mini-tag">JIT Lookahead -1..+3</span>
+            <span class="mini-tag">0 ms Overrides</span>
           </div>
         </div>
-        <div class="arch-col">
-          <span class="cell-kicker">02 &middot; DURATION-SCORED INNERTUBE MATCHING</span>
-          <h3>TrackMatcher &amp; Persistent Overrides</h3>
+
+        <!-- Card 3: Native Android Auto -->
+        <div class="card span-5">
+          <div class="card-icon">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><circle cx="17" cy="17" r="2"/></svg>
+          </div>
+          <h3>Built for Android Auto</h3>
           <p>
-            Before hitting <code>YtRepo.fetchStream()</code>, placeholder IDs (<code>spotify_saved_*</code> / <code>spotify:*</code>) are matched by <code>TrackMatcher</code> using normalized title, artist, and graduated duration delta, then pinned in <code>spotify_yt_overrides</code> for 0 ms repeat resolution.
+            Full <code>MediaLibraryService</code> browse tree with Home, Browse, Radio, and Library tabs, Coolwalk split-screen parity, and steering-wheel transport controls.
           </p>
-          <div class="arch-spec">
-            <div><span>MATCHER</span>Title + Artist + Duration Delta</div>
-            <div><span>CACHE</span>Persistent Video ID Overrides</div>
+          <div class="tag-row">
+            <span class="mini-tag">Coolwalk Split-View</span>
+            <span class="mini-tag">Cached Shelves</span>
+            <span class="mini-tag">Car Controls</span>
           </div>
         </div>
-      </div>
-    </section>
 
-    <!-- Filterable Interface & Android Auto Gallery -->
-    <section id="interface">
-      <div class="section-header">
-        <div>
-          <div class="section-label">Interface &amp; Android Auto</div>
-          <h2>Every screen, built for phones, tablets, and head units.</h2>
+        <!-- Interactive Card 4: C++ Dual-Deck Mixer -->
+        <div class="card span-7">
+          <div class="card-icon">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/></svg>
+          </div>
+          <h3>C++20 Oboe Dual-Deck Crossfade</h3>
+          <p>
+            True dual-deck transitions with equal-power <code>cos/sin</code> curves (0–12 s), Automix HPF/LPF EQ sweeps, lock-free SPSC ring buffers, and 16 KB ELF page alignment.
+          </p>
+          <div class="karaoke-demo">
+            <div class="karaoke-row">
+              <span>Interactive Crossfade Blend</span>
+              <span class="karaoke-pill tnum" id="xfade-label">50% / 50% Equal-Power</span>
+            </div>
+            <input type="range" min="0" max="100" value="50" class="slider" id="xfade-slider" aria-label="Crossfade blend slider" />
+            <div class="deck-bars">
+              <div class="deck-meter">
+                <div style="display:flex;justify-content:space-between;"><span>Deck A (Outgoing)</span><span class="tnum" id="deck-a-pct">71%</span></div>
+                <div class="deck-track"><div class="deck-fill" id="deck-a-bar" style="width:71%"></div></div>
+              </div>
+              <div class="deck-meter">
+                <div style="display:flex;justify-content:space-between;"><span>Deck B (Incoming)</span><span class="tnum" id="deck-b-pct">71%</span></div>
+                <div class="deck-track"><div class="deck-fill" id="deck-b-bar" style="width:71%"></div></div>
+              </div>
+            </div>
+          </div>
         </div>
-        <div class="filter-bar" role="group" aria-label="Filter screenshots">
-          <button class="filter-pill" aria-pressed="true" data-filter="all">
-            <span>All Screens</span>
-            <span class="filter-count" id="count-all">28</span>
-          </button>
-          <button class="filter-pill" aria-pressed="false" data-filter="main">
-            <span>Main App &amp; Tablet UI</span>
-            <span class="filter-count" id="count-main">16</span>
-          </button>
-          <button class="filter-pill" aria-pressed="false" data-filter="auto">
-            <span>Android Auto</span>
-            <span class="filter-count" id="count-auto">12</span>
-          </button>
+
+        <!-- Card 5: Lyrics & Script Romanizer -->
+        <div class="card span-6">
+          <div class="card-icon">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/></svg>
+          </div>
+          <h3>Synced Lyrics, Translation &amp; Script Romanizer</h3>
+          <p>
+            Line-by-line synced lyrics with one-tap translation and accurate English-script conversion for Korean, Japanese, Hindi, Malayalam, Tamil, Arabic, Chinese, and Cyrillic.
+          </p>
+        </div>
+
+        <!-- Card 6: Adaptive Layout & 32 Themes -->
+        <div class="card span-6">
+          <div class="card-icon">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><path d="M12 18h.01"/></svg>
+          </div>
+          <h3>32 Distinct Themes &amp; Adaptive Device Scaling</h3>
+          <p>
+            Layout-distinct themes, Motion &amp; Animations Studio, full-screen Video Mode, and automatic display calibration for folded phones, 6.1"&ndash;6.9" phones, foldables, and tablets.
+          </p>
         </div>
       </div>
+    </div>
+  </section>
+
+  <!-- Filterable Screenshot Gallery -->
+  <section id="gallery">
+    <div class="container">
+      <div class="section-head">
+        <div class="eyebrow">Interface &amp; Android Auto</div>
+        <h2>Every screen, built for phone, tablet &amp; car.</h2>
+        <p>Filter between phone/tablet screens and Android Auto views, or click any card to inspect full-size.</p>
+      </div>
+
+      <div class="filter-bar" role="group" aria-label="Filter screenshots">
+        <button class="filter-pill" aria-pressed="true" data-filter="all">All Screens (<span id="count-all">28</span>)</button>
+        <button class="filter-pill" aria-pressed="false" data-filter="main">Main App &amp; Tablet UI (<span id="count-main">16</span>)</button>
+        <button class="filter-pill" aria-pressed="false" data-filter="auto">Android Auto (<span id="count-auto">12</span>)</button>
+      </div>
+
       <div class="gallery-grid" id="gallery-grid"></div>
-    </section>
+    </div>
+  </section>
 
-    <!-- Direct GitHub Releases APK Downloader -->
-    <section id="download">
-      <div class="section-header">
-        <div>
-          <div class="section-label">Direct Release Binary</div>
-          <h2>Download the latest signed APK directly from GitHub.</h2>
-        </div>
-        <p class="section-sub">
-          Zero redirects. Release metadata is queried live from GitHub Releases and cached locally for 10 minutes.
-        </p>
+  <!-- App Video Trailer -->
+  <section id="video">
+    <div class="container">
+      <div class="section-head">
+        <div class="eyebrow">In Motion</div>
+        <h2>See KILO in action.</h2>
+        <p>Smooth spring-physics transitions, live AI vocal removal, and Android Auto playback.</p>
       </div>
-      <div class="download-grid">
-        <div class="download-card">
-          <div>
-            <a href="https://github.com/KineticFusion/Kilo-An-Android-Auto-Music-Player/releases/latest" class="btn-primary" id="direct-download-btn">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-              <span id="direct-download-label">Download Latest APK</span>
+
+      <div class="video-shell">
+        <video src="assets/kilo-trailer.mp4" controls playsinline preload="metadata" poster="assets/screenshots/main/home_quickpicks.png"></video>
+      </div>
+    </div>
+  </section>
+
+  <!-- Direct APK Download & Release Notes -->
+  <section id="releases">
+    <div class="container">
+      <div class="section-head">
+        <div class="eyebrow">Official Release</div>
+        <h2>Download KILO for Android.</h2>
+        <p>Zero-redirect APK download fetched live from GitHub Releases (cached 10 minutes).</p>
+      </div>
+
+      <div class="release-box">
+        <div class="release-top">
+          <div class="release-meta">
+            <span class="version-chip" id="rel-tag">v3.7.1</span>
+            <strong id="rel-title">KILO — Latest Signed Release</strong>
+            <span id="rel-date" style="color: var(--muted); font-size: 0.84rem;"></span>
+          </div>
+
+          <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+            <a id="rel-apk-btn" href="https://github.com/KineticFusion/Kilo-An-Android-Auto-Music-Player/releases/latest" class="btn btn-primary btn-sm">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              <span id="rel-apk-label">Direct Download APK</span>
+              <span id="apk-size" class="tnum" style="opacity:0.82;font-weight:500;"></span>
+            </a>
+            <a href="https://github.com/KineticFusion/Kilo-An-Android-Auto-Music-Player/releases" target="_blank" rel="noopener noreferrer" class="btn btn-ghost btn-sm">
+              All Releases &#8599;
             </a>
           </div>
-          <div class="release-meta-grid">
-            <div class="release-meta-cell">
-              <div class="release-meta-label">Release Tag</div>
-              <div class="release-meta-val" id="meta-tag">Checking GitHub...</div>
-            </div>
-            <div class="release-meta-cell">
-              <div class="release-meta-label">APK File</div>
-              <div class="release-meta-val" id="meta-filename">&mdash;</div>
-            </div>
-            <div class="release-meta-cell">
-              <div class="release-meta-label">Binary Size</div>
-              <div class="release-meta-val" id="meta-size">&mdash;</div>
-            </div>
-            <div class="release-meta-cell">
-              <div class="release-meta-label">Last Updated</div>
-              <div class="release-meta-val" id="meta-updated">&mdash;</div>
-            </div>
-          </div>
-          <div class="abi-pills" id="abi-variants" hidden></div>
         </div>
 
-        <div class="install-steps">
-          <div class="install-step">
-            <span class="cell-kicker">01 &middot; INSTALL APK</span>
-            <h4>Sideload the Signed Android Package</h4>
-            <p>Open the downloaded <code>.apk</code> on Android 7.0+ and allow installation from your browser or file manager.</p>
+        <div class="release-specs">
+          <div class="spec-box">
+            <div class="spec-label">Release Tag</div>
+            <div class="spec-val" id="spec-tag">Checking...</div>
           </div>
-          <div class="install-step">
-            <span class="cell-kicker">02 &middot; CONNECT LIBRARY</span>
-            <h4>Import Spotify or Sign In with YouTube Music</h4>
-            <p>Link your Spotify account or import <code>YourLibrary.json</code> in Settings &rarr; Integrations, then pick Hybrid or single-source playback.</p>
+          <div class="spec-box">
+            <div class="spec-label">APK File</div>
+            <div class="spec-val" id="spec-file">&mdash;</div>
           </div>
-          <div class="install-step">
-            <span class="cell-kicker">03 &middot; ENABLE ANDROID AUTO UNKNOWN SOURCES</span>
-            <h4>Unlock Car Head-Unit Playback</h4>
-            <p>Open Android Auto phone settings, tap Version 10 times to enable Developer Mode, and check <strong>Unknown sources</strong> in Developer Settings.</p>
+          <div class="spec-box">
+            <div class="spec-label">Binary Size</div>
+            <div class="spec-val" id="spec-size">&mdash;</div>
+          </div>
+          <div class="spec-box">
+            <div class="spec-label">Updated</div>
+            <div class="spec-val" id="spec-date">&mdash;</div>
           </div>
         </div>
+
+        <div class="abi-pills" id="abi-variants" hidden></div>
+
+        <div class="release-notes" id="rel-notes">
+          Loading latest release notes from GitHub...
+        </div>
       </div>
-    </section>
-  </main>
+    </div>
+  </section>
+
+  <!-- FAQ -->
+  <section id="faq">
+    <div class="container">
+      <div class="section-head">
+        <div class="eyebrow">FAQ</div>
+        <h2>Quick answers.</h2>
+      </div>
+
+      <div class="faq-list">
+        <details>
+          <summary>How do I install KILO on Android?</summary>
+          <p>Tap Direct Download APK above, open the downloaded <code>.apk</code> file, and allow "Install unknown apps" for your browser or file manager.</p>
+        </details>
+        <details>
+          <summary>How do I import my Spotify playlists and Liked Songs?</summary>
+          <p>Open Settings &rarr; Integrations &rarr; Spotify Import. You can sign in via WebView, paste a public playlist link, or import an offline <code>YourLibrary.json</code> export.</p>
+        </details>
+        <details>
+          <summary>How do I enable KILO in Android Auto?</summary>
+          <p>Open Android Auto settings on your phone, tap the Version number 10 times to enable Developer Settings, and turn on <strong>Unknown sources</strong>.</p>
+        </details>
+      </div>
+    </div>
+  </section>
 
   <footer>
-    <span>KILO &middot; Open-Source Android &amp; Android Auto Music Player (KineticFusion)</span>
-    <div class="footer-links">
-      <a href="https://github.com/KineticFusion/Kilo-An-Android-Auto-Music-Player" target="_blank" rel="noopener noreferrer">Repository</a>
-      <a href="https://github.com/KineticFusion/Kilo-An-Android-Auto-Music-Player/releases" target="_blank" rel="noopener noreferrer">Releases</a>
-      <a href="https://github.com/KineticFusion/Kilo-An-Android-Auto-Music-Player/issues" target="_blank" rel="noopener noreferrer">Issues</a>
-      <a href="https://github.com/KineticFusion/Kilo-An-Android-Auto-Music-Player/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">GPL-3.0 License</a>
+    <div class="container footer-inner">
+      <div><strong>KILO</strong> &middot; Open-source Android &amp; Android Auto Music Player by KineticFusion (GPL-3.0).</div>
+      <div class="footer-links">
+        <a href="https://github.com/KineticFusion/Kilo-An-Android-Auto-Music-Player" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://github.com/KineticFusion/Kilo-An-Android-Auto-Music-Player/releases" target="_blank" rel="noopener noreferrer">Releases</a>
+        <a href="https://github.com/KineticFusion/Kilo-An-Android-Auto-Music-Player/issues" target="_blank" rel="noopener noreferrer">Issues</a>
+        <a href="https://github.com/KineticFusion/Kilo-An-Android-Auto-Music-Player/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">GPL-3.0</a>
+      </div>
     </div>
   </footer>
 
-  <!-- Lightbox Modal -->
+  <!-- Lightbox -->
   <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Screenshot Preview">
-    <div class="lightbox-top">
-      <span class="mono" id="lightbox-counter">1 / 28</span>
-      <button class="lightbox-btn" id="lightbox-close" type="button">Close (Esc)</button>
+    <div class="lightbox-bar">
+      <span class="mono" id="lb-counter">1 / 28</span>
+      <button class="btn btn-ghost btn-sm" id="lb-close" type="button">Close (Esc)</button>
     </div>
     <div class="lightbox-stage">
-      <button class="lightbox-btn" id="lightbox-prev" type="button" aria-label="Previous screenshot">&larr;</button>
-      <img id="lightbox-img" src="" alt="" />
-      <button class="lightbox-btn" id="lightbox-next" type="button" aria-label="Next screenshot">&rarr;</button>
+      <button class="btn btn-ghost btn-sm" id="lb-prev" type="button" aria-label="Previous">&#8592;</button>
+      <img id="lb-img" src="" alt="" />
+      <button class="btn btn-ghost btn-sm" id="lb-next" type="button" aria-label="Next">&#8594;</button>
     </div>
-    <div class="lightbox-bottom">
-      <span id="lightbox-title"></span>
-      <span class="mono" id="lightbox-cat"></span>
+    <div class="lightbox-bar" style="font-size:0.85rem;color:var(--muted);">
+      <span id="lb-title"></span>
+      <span class="mono" id="lb-file"></span>
     </div>
   </div>
 
   <script>
     (() => {
       const REPO = 'KineticFusion/Kilo-An-Android-Auto-Music-Player';
-      const CACHE_KEY = 'kilo_gh_release_cache_v1';
+      const CACHE_KEY = 'kilo_gh_release_cache_v2';
       const CACHE_TTL_MS = 10 * 60 * 1000;
 
       const SCREENSHOTS = [
@@ -1195,124 +1249,128 @@
       ];
 
       const STAGES = {
-        tablet: {
-          src: 'assets/screenshots/main/home_quickpicks.png',
-          title: 'Home Quick Picks & Adaptive Hub',
-          path: 'main/home_quickpicks.png'
-        },
-        sing: {
-          src: 'assets/screenshots/main/sing_mode.png',
-          title: 'Sing Mode, AI Vocal Mixer & Synced Lyrics',
-          path: 'main/sing_mode.png'
-        },
-        auto: {
-          src: 'assets/screenshots/auto/split__view.png',
-          title: 'Android Auto Coolwalk Split-Screen',
-          path: 'auto/split__view.png'
-        }
+        home:    { src: 'assets/screenshots/main/home_quickpicks.png', label: 'Home & Quick Picks' },
+        player:  { src: 'assets/screenshots/main/now_playing.png',     label: 'Now Playing & Lyrics' },
+        karaoke: { src: 'assets/screenshots/main/sing_mode.png',       label: 'Sing Mode & AI Vocal Mixer' },
+        auto:    { src: 'assets/screenshots/auto/split__view.png',     label: 'Android Auto Coolwalk Split-Screen' }
       };
 
-      // Stage Switcher
+      // 1. Hero Screen Switcher + 3D Mouse Tilt
       const stageImg = document.getElementById('stage-img');
-      const stageTitle = document.getElementById('stage-title');
-      const stagePath = document.getElementById('stage-path');
-      const stageFrame = document.getElementById('stage-frame');
-      const stageTabs = Array.from(document.querySelectorAll('.stage-tab'));
-      let activeStageSrc = STAGES.tablet.src;
+      const stageLabel = document.getElementById('stage-label');
+      const stageFile = document.getElementById('stage-file');
+      const tabBtns = document.querySelectorAll('.tab-btn');
+      const device = document.getElementById('tilt-device');
+      let activeStageSrc = STAGES.home.src;
 
-      stageTabs.forEach((tab) => {
-        tab.addEventListener('click', () => {
-          const key = tab.dataset.stage;
-          const item = STAGES[key];
+      tabBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const item = STAGES[btn.dataset.screen];
           if (!item) return;
-          stageTabs.forEach((t) => t.setAttribute('aria-selected', String(t === tab)));
+          tabBtns.forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
           activeStageSrc = item.src;
           stageImg.src = item.src;
-          stageImg.alt = item.title;
-          stageTitle.textContent = item.title;
-          stagePath.textContent = `${item.path} · Click to zoom`;
+          stageImg.alt = item.label;
+          stageLabel.textContent = item.label;
+          stageFile.textContent = `${item.src.replace('assets/screenshots/', '')} · Click to expand`;
         });
       });
 
-      stageFrame.addEventListener('click', () => {
+      device.addEventListener('mousemove', (e) => {
+        const r = device.getBoundingClientRect();
+        const x = (e.clientX - r.left) / r.width - 0.5;
+        const y = (e.clientY - r.top) / r.height - 0.5;
+        device.style.transform = `perspective(1000px) rotateY(${x * 9}deg) rotateX(${-y * 9}deg)`;
+      });
+      device.addEventListener('mouseleave', () => {
+        device.style.transform = 'perspective(1000px) rotateY(0deg) rotateX(0deg)';
+      });
+      device.addEventListener('click', () => {
         const idx = SCREENSHOTS.findIndex((s) => s.src === activeStageSrc);
         openLightbox(idx >= 0 ? idx : 0, SCREENSHOTS);
       });
 
-      // Filterable Gallery & Lightbox
+      // 2. Interactive Karaoke & Crossfade Sliders
+      const kSlider = document.getElementById('karaoke-slider');
+      const kText = document.getElementById('demo-percent');
+      kSlider.addEventListener('input', () => {
+        const v = 100 - Number(kSlider.value);
+        kText.textContent = `Vocals ${v}% · Backing 100%`;
+      });
+
+      const xSlider = document.getElementById('xfade-slider');
+      const xLabel = document.getElementById('xfade-label');
+      const deckABar = document.getElementById('deck-a-bar');
+      const deckBBar = document.getElementById('deck-b-bar');
+      const deckAPct = document.getElementById('deck-a-pct');
+      const deckBPct = document.getElementById('deck-b-pct');
+      xSlider.addEventListener('input', () => {
+        const t = Number(xSlider.value) / 100;
+        const gainA = Math.round(Math.cos(t * Math.PI * 0.5) * 100);
+        const gainB = Math.round(Math.sin(t * Math.PI * 0.5) * 100);
+        deckABar.style.width = `${gainA}%`;
+        deckBBar.style.width = `${gainB}%`;
+        deckAPct.textContent = `${gainA}%`;
+        deckBPct.textContent = `${gainB}%`;
+        xLabel.textContent = `${Math.round((1 - t) * 100)}% / ${Math.round(t * 100)}% Equal-Power`;
+      });
+
+      // 3. Filterable Screenshot Gallery
       const galleryGrid = document.getElementById('gallery-grid');
-      const filterPills = Array.from(document.querySelectorAll('.filter-pill'));
-      const mainCount = SCREENSHOTS.filter((s) => s.category === 'main').length;
-      const autoCount = SCREENSHOTS.filter((s) => s.category === 'auto').length;
+      const filterPills = document.querySelectorAll('.filter-pill');
       document.getElementById('count-all').textContent = String(SCREENSHOTS.length);
-      document.getElementById('count-main').textContent = String(mainCount);
-      document.getElementById('count-auto').textContent = String(autoCount);
+      document.getElementById('count-main').textContent = String(SCREENSHOTS.filter((s) => s.category === 'main').length);
+      document.getElementById('count-auto').textContent = String(SCREENSHOTS.filter((s) => s.category === 'auto').length);
 
-      let currentFilter = 'all';
-      let visibleItems = SCREENSHOTS.slice();
-
+      let visibleList = SCREENSHOTS.slice();
       function renderGallery(filter) {
-        currentFilter = filter;
-        visibleItems = filter === 'all'
-          ? SCREENSHOTS.slice()
-          : SCREENSHOTS.filter((item) => item.category === filter);
-
-        filterPills.forEach((pill) => {
-          pill.setAttribute('aria-pressed', String(pill.dataset.filter === filter));
-        });
-
+        visibleList = filter === 'all' ? SCREENSHOTS.slice() : SCREENSHOTS.filter((s) => s.category === filter);
+        filterPills.forEach((p) => p.setAttribute('aria-pressed', String(p.dataset.filter === filter)));
         galleryGrid.innerHTML = '';
-        visibleItems.forEach((item, index) => {
+        visibleList.forEach((item, index) => {
           const card = document.createElement('button');
           card.type = 'button';
-          card.className = 'gallery-card';
-          card.setAttribute('aria-label', `Inspect ${item.title}`);
+          card.className = 'shot-card';
           card.innerHTML = `
-            <div class="gallery-thumb">
+            <div class="shot-img-wrap">
               <img src="${item.src}" alt="${item.title}" loading="lazy" />
             </div>
-            <div class="gallery-meta">
-              <span class="gallery-title">${item.title}</span>
-              <span class="gallery-tag">${item.tag}</span>
+            <div class="shot-footer">
+              <span class="shot-caption">${item.title}</span>
+              <span class="shot-tag">${item.tag}</span>
             </div>
           `;
-          card.addEventListener('click', () => openLightbox(index, visibleItems));
+          card.addEventListener('click', () => openLightbox(index, visibleList));
           galleryGrid.appendChild(card);
         });
       }
 
-      filterPills.forEach((pill) => {
-        pill.addEventListener('click', () => renderGallery(pill.dataset.filter || 'all'));
-      });
-
-      document.querySelectorAll('[data-jump-filter]').forEach((link) => {
-        link.addEventListener('click', () => renderGallery(link.dataset.jumpFilter || 'auto'));
-      });
-
+      filterPills.forEach((p) => p.addEventListener('click', () => renderGallery(p.dataset.filter || 'all')));
       renderGallery('all');
 
-      // Lightbox
+      // 4. Lightbox
       const lightbox = document.getElementById('lightbox');
-      const lbImg = document.getElementById('lightbox-img');
-      const lbCounter = document.getElementById('lightbox-counter');
-      const lbTitle = document.getElementById('lightbox-title');
-      const lbCat = document.getElementById('lightbox-cat');
+      const lbImg = document.getElementById('lb-img');
+      const lbCounter = document.getElementById('lb-counter');
+      const lbTitle = document.getElementById('lb-title');
+      const lbFile = document.getElementById('lb-file');
       let lbList = SCREENSHOTS;
-      let lbIndex = 0;
+      let lbIdx = 0;
 
       function updateLightbox() {
-        const item = lbList[lbIndex];
+        const item = lbList[lbIdx];
         if (!item) return;
         lbImg.src = item.src;
         lbImg.alt = item.title;
-        lbCounter.textContent = `${lbIndex + 1} / ${lbList.length}`;
+        lbCounter.textContent = `${lbIdx + 1} / ${lbList.length}`;
         lbTitle.textContent = item.title;
-        lbCat.textContent = item.src.replace('assets/screenshots/', '');
+        lbFile.textContent = item.src.replace('assets/screenshots/', '');
       }
 
-      function openLightbox(index, list) {
+      function openLightbox(idx, list) {
         lbList = list && list.length ? list : SCREENSHOTS;
-        lbIndex = Math.max(0, Math.min(index, lbList.length - 1));
+        lbIdx = Math.max(0, Math.min(idx, lbList.length - 1));
         updateLightbox();
         lightbox.classList.add('open');
         document.body.style.overflow = 'hidden';
@@ -1325,16 +1383,14 @@
 
       function stepLightbox(delta) {
         if (!lightbox.classList.contains('open')) return;
-        lbIndex = (lbIndex + delta + lbList.length) % lbList.length;
+        lbIdx = (lbIdx + delta + lbList.length) % lbList.length;
         updateLightbox();
       }
 
-      document.getElementById('lightbox-close').addEventListener('click', closeLightbox);
-      document.getElementById('lightbox-prev').addEventListener('click', () => stepLightbox(-1));
-      document.getElementById('lightbox-next').addEventListener('click', () => stepLightbox(1));
-      lightbox.addEventListener('click', (e) => {
-        if (e.target === lightbox) closeLightbox();
-      });
+      document.getElementById('lb-close').addEventListener('click', closeLightbox);
+      document.getElementById('lb-prev').addEventListener('click', () => stepLightbox(-1));
+      document.getElementById('lb-next').addEventListener('click', () => stepLightbox(1));
+      lightbox.addEventListener('click', (e) => { if (e.target === lightbox) closeLightbox(); });
       document.addEventListener('keydown', (e) => {
         if (!lightbox.classList.contains('open')) return;
         if (e.key === 'Escape') closeLightbox();
@@ -1342,93 +1398,101 @@
         if (e.key === 'ArrowRight') stepLightbox(1);
       });
 
-      // GitHub Releases + Stars (with 10-minute localStorage cache)
-      function scoreApkAsset(asset) {
-        const name = (asset.name || '').toLowerCase();
-        let score = 0;
-        if (!name.includes('debug')) score += 100;
-        if (name.includes('release')) score += 40;
-        if (name.includes('universal')) score += 30;
-        if (name.includes('arm64')) score += 20;
-        return score;
+      // 5. GitHub Releases + Stars (10-min cache + non-debug/ABI/updated_at APK picker)
+      function scoreApk(a) {
+        const n = (a.name || '').toLowerCase();
+        let s = 0;
+        if (!n.includes('debug')) s += 100;
+        if (n.includes('release')) s += 40;
+        if (n.includes('universal')) s += 30;
+        if (n.includes('arm64')) s += 20;
+        return s;
       }
 
       function formatMb(bytes) {
-        if (!bytes || bytes <= 0) return '—';
-        return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+        return bytes > 0 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : '—';
       }
 
-      function formatDate(iso) {
-        if (!iso) return '—';
-        const d = new Date(iso);
-        if (Number.isNaN(d.getTime())) return '—';
-        return d.toISOString().slice(0, 10);
+      function formatMarkdown(md) {
+        return (md || '')
+          .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+          .replace(/^### (.*$)/gim, '<h4 style="color:#F1F5FA;margin:14px 0 6px;font-size:1rem;">$1</h4>')
+          .replace(/^## (.*$)/gim, '<h3 style="color:#CBE2F8;margin:16px 0 8px;font-size:1.08rem;">$1</h3>')
+          .replace(/\*\*(.*?)\*\*/g, '<strong style="color:#F1F5FA;">$1</strong>')
+          .replace(/`(.*?)`/g, '<code style="background:rgba(143,185,224,0.14);padding:2px 6px;border-radius:6px;font-size:0.85em;color:#CBE2F8;">$1</code>')
+          .replace(/^\s*[-*] (.*$)/gim, '<li style="margin-left:18px;margin-bottom:4px;">$1</li>')
+          .replace(/\n{2,}/g, '<br/>');
       }
 
-      function applyReleaseData(release, stars) {
+      const fallbackNotes =
+        '### KILO v3.7.1\n' +
+        '- **Full Spotify Import & Instant Playback:** Tokenless & cookie-backed import with duration-scored `TrackMatcher`.\n' +
+        '- **Phone-First Adaptive UI:** Auto-calibrated density across folded phones, 6.1"-6.9" phones, foldables, and tablets.\n' +
+        '- **Clear Studio Recording & Local AI Upscaler:** Hardware noise suppression + Spleeter 2-Stems FP16 ONNX enhancement.\n' +
+        '- **Synced Lyrics & Script Romanizer:** Offline translation + phonetic English script for Korean, Japanese, Indic, Arabic & Cyrillic.';
+
+      function applyRelease(release, stars) {
         if (typeof stars === 'number') {
-          document.getElementById('github-stars').textContent = `${stars} stars`;
+          document.getElementById('star-count').textContent = `${stars} Stars`;
         }
-        if (!release) return;
-
+        if (!release) {
+          document.getElementById('rel-notes').innerHTML = formatMarkdown(fallbackNotes);
+          return;
+        }
         const tag = release.tag_name || release.name || 'latest';
-        document.getElementById('nav-version').textContent = tag.startsWith('v') ? tag : `v${tag}`;
-        document.getElementById('meta-tag').textContent = tag;
+        document.getElementById('hero-version').textContent = `${tag} · Direct APK`;
+        document.getElementById('rel-tag').textContent = tag;
+        document.getElementById('rel-title').textContent = release.name || `KILO ${tag}`;
+        document.getElementById('spec-tag').textContent = tag;
+        document.getElementById('rel-notes').innerHTML = formatMarkdown(release.body || fallbackNotes);
 
         const apks = (release.assets || [])
           .filter((a) => (a.name || '').toLowerCase().endsWith('.apk'))
-          .sort((a, b) => {
-            const scoreDiff = scoreApkAsset(b) - scoreApkAsset(a);
-            if (scoreDiff !== 0) return scoreDiff;
-            return new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime();
-          });
+          .sort((a, b) => (scoreApk(b) - scoreApk(a)) || (new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()));
 
-        if (!apks.length) {
-          document.getElementById('meta-filename').textContent = 'Check Releases page';
-          return;
-        }
+        if (!apks.length) return;
+        const best = apks[0];
+        const mb = formatMb(best.size);
+        const dateStr = (best.updated_at || release.published_at || '').slice(0, 10) || '—';
 
-        const bestApk = apks[0];
-        const sizeLabel = formatMb(bestApk.size);
-        const updatedLabel = formatDate(bestApk.updated_at || release.published_at);
-
-        [
-          document.getElementById('nav-download-btn'),
-          document.getElementById('hero-download-btn'),
-          document.getElementById('direct-download-btn')
-        ].forEach((btn) => {
-          btn.href = bestApk.browser_download_url;
-          btn.setAttribute('download', bestApk.name);
+        ['nav-download', 'hero-apk-btn', 'rel-apk-btn'].forEach((id) => {
+          const el = document.getElementById(id);
+          el.href = best.browser_download_url;
+          el.setAttribute('download', best.name);
         });
 
-        document.getElementById('hero-download-label').textContent = `Download APK (${tag} · ${sizeLabel})`;
-        document.getElementById('direct-download-label').textContent = `Download ${bestApk.name}`;
-        document.getElementById('meta-filename').textContent = bestApk.name;
-        document.getElementById('meta-size').textContent = sizeLabel;
-        document.getElementById('meta-updated').textContent = updatedLabel;
+        document.getElementById('hero-apk-label').textContent = `Direct Download APK (${tag} · ${mb})`;
+        document.getElementById('apk-size').textContent = `(${mb})`;
+        document.getElementById('spec-file').textContent = best.name;
+        document.getElementById('spec-size').textContent = mb;
+        document.getElementById('spec-date').textContent = dateStr;
+        document.getElementById('rel-date').textContent = `· ${dateStr}`;
+        if (typeof best.download_count === 'number') {
+          document.getElementById('download-count').textContent = `${best.download_count.toLocaleString()} Downloads`;
+        }
 
-        const abiContainer = document.getElementById('abi-variants');
+        const abiWrap = document.getElementById('abi-variants');
         if (apks.length > 1) {
-          abiContainer.hidden = false;
-          abiContainer.innerHTML = '<span class="mono" style="font-size:11px;color:var(--text-muted)">Other builds:</span>';
+          abiWrap.hidden = false;
+          abiWrap.innerHTML = '<span class="mono" style="font-size:0.75rem;color:var(--subtle)">Other builds:</span>';
           apks.slice(1).forEach((alt) => {
-            const pill = document.createElement('a');
-            pill.className = 'abi-pill';
-            pill.href = alt.browser_download_url;
-            pill.setAttribute('download', alt.name);
-            pill.textContent = `${alt.name} (${formatMb(alt.size)})`;
-            abiContainer.appendChild(pill);
+            const a = document.createElement('a');
+            a.className = 'abi-pill';
+            a.href = alt.browser_download_url;
+            a.setAttribute('download', alt.name);
+            a.textContent = `${alt.name} (${formatMb(alt.size)})`;
+            abiWrap.appendChild(a);
           });
         }
       }
 
-      async function loadGitHubMetadata() {
+      async function loadGitHub() {
         try {
-          const cachedRaw = localStorage.getItem(CACHE_KEY);
-          if (cachedRaw) {
-            const cached = JSON.parse(cachedRaw);
-            if (cached && Date.now() - cached.savedAt < CACHE_TTL_MS) {
-              applyReleaseData(cached.release, cached.stars);
+          const raw = localStorage.getItem(CACHE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && Date.now() - parsed.savedAt < CACHE_TTL_MS) {
+              applyRelease(parsed.release, parsed.stars);
               return;
             }
           }
@@ -1440,30 +1504,23 @@
             fetch(`https://api.github.com/repos/${REPO}`)
           ]);
           const releases = relRes.ok ? await relRes.json() : [];
-          const repoJson = repoRes.ok ? await repoRes.json() : null;
+          const repo = repoRes.ok ? await repoRes.json() : null;
           const release = Array.isArray(releases)
             ? releases.find((r) => !r.draft && Array.isArray(r.assets) && r.assets.some((a) => (a.name || '').toLowerCase().endsWith('.apk')))
               || releases.find((r) => !r.draft)
               || releases[0]
             : null;
-          const stars = repoJson && typeof repoJson.stargazers_count === 'number'
-            ? repoJson.stargazers_count
-            : null;
-
-          applyReleaseData(release, stars);
+          const stars = repo && typeof repo.stargazers_count === 'number' ? repo.stargazers_count : null;
+          applyRelease(release, stars);
           try {
-            localStorage.setItem(CACHE_KEY, JSON.stringify({
-              savedAt: Date.now(),
-              release,
-              stars
-            }));
+            localStorage.setItem(CACHE_KEY, JSON.stringify({ savedAt: Date.now(), release, stars }));
           } catch (_) {}
         } catch (_) {
-          document.getElementById('meta-tag').textContent = 'View on GitHub';
+          document.getElementById('rel-notes').innerHTML = formatMarkdown(fallbackNotes);
         }
       }
 
-      loadGitHubMetadata();
+      loadGitHub();
     })();
   </script>
 </body>
