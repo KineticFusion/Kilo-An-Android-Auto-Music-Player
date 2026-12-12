@@ -661,6 +661,21 @@ val isRecItem = mediaItem.mediaId.startsWith("karaoke_rec_") ||
 if (!isRecItem) {
     SessionStore.record(mediaItem)
 }
+val curSong = _state.value.activeSong
+val isLossless = curSong.codecInfo.contains("FLAC", ignoreCase = true) ||
+    curSong.audioUrl.endsWith(".flac", ignoreCase = true) ||
+    curSong.audioUrl.endsWith(".wav", ignoreCase = true)
+val badge = when {
+    isLossless -> "FLAC"
+    curSong.id.startsWith("saavn_") -> "JioSaavn 320k"
+    else -> "YTM Stream"
+}
+com.example.kilo.domain.audio.AudioUpscalerManager.configureForTrack(
+    context = getApplication(),
+    sourceBadge = badge,
+    isLosslessNative = isLossless,
+    sampleRateHz = if (isLossless) 96000 else 48000
+)
         if (singManager.on.value || singSeparationJob?.isActive == true) {
             val activeSong = _state.value.activeSong
             val activeVid = activeSong.videoId.ifBlank { activeSong.id }
@@ -744,11 +759,29 @@ override fun onPlayerError(error: PlaybackException) {
 val radio = player.currentMediaItem?.mediaId.orEmpty().startsWith("radio:")
 Log.e(if (radio) "KiloRadio" else "SeekBenchmark", "player error ${error.errorCodeName} at ${player.currentPosition}ms", error)
 val song = _state.value.activeSong
-val retrying = player.playWhenReady && PlayerHolder.isRetrying(song.videoId.ifBlank { song.id })
+if (_state.value.videoMode) {
+    val pos = player.currentPosition.coerceAtLeast(0L)
+    _state.value = _state.value.copy(videoMode = false, isLoadingStream = false)
+    loadTrack(_state.value.currentIndex, autoPlay = true, startPositionMs = pos)
+    Toast.makeText(getApplication(), "Video stream failed — switched to audio", Toast.LENGTH_SHORT).show()
+    return
+}
+val trackId = song.videoId.ifBlank { song.id }
+val retrying = player.playWhenReady && PlayerHolder.isRetrying(trackId)
 pendingPlaybackTrackId = null
 _state.value = _state.value.copy(isPlaying = false, isLoadingStream = retrying)
 if (!retrying) {
+viewModelScope.launch {
+kotlinx.coroutines.delay(180L)
+val activeId = _state.value.activeSong.let { it.videoId.ifBlank { it.id } }
+val stillFailed = activeId == trackId &&
+!player.isPlaying &&
+player.playbackState == androidx.media3.common.Player.STATE_IDLE &&
+!PlayerHolder.isRetrying(trackId)
+if (stillFailed) {
 Toast.makeText(getApplication(), "Couldn't play ${song.title}. Tap play to retry.", Toast.LENGTH_LONG).show()
+}
+}
 }
 }
 }
@@ -2925,13 +2958,41 @@ if (_state.value.activeSong.id.startsWith("radio:")) return
 val skippedSong = _state.value.activeSong
 val duration = player.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: _state.value.currentDurationMs
 val position = player.currentPosition.coerceAtLeast(0L)
-if (skippedSong.videoId.isNotBlank() && (position <= 30_000L ||
-(duration > 0L && position.toFloat() / duration.toFloat() <= 0.15f))) {
 viewModelScope.launch(Dispatchers.IO) {
-PlayedSongHistory.recordSignal(skippedSong, "skip", position.toFloat())
-}
+    if (skippedSong.videoId.isNotBlank() && (position <= 30_000L ||
+        (duration > 0L && position.toFloat() / duration.toFloat() <= 0.15f))) {
+        PlayedSongHistory.recordSignal(skippedSong, "skip", position.toFloat())
+    }
+    com.example.kilo.domain.discovery.DiscoveryEngine.recordSkipAndCheckVibeShift(
+        getApplication(), skippedSong, position
+    )
 }
 mixTransitionTo(_state.value.currentIndex + 1)
+}
+
+fun jumpToBestPart() {
+    val active = _state.value.activeSong
+    if (active.id.isBlank()) return
+    viewModelScope.launch {
+        val peakMs = com.example.kilo.domain.audio.BestPartEstimator.estimatePeakMs(getApplication(), active)
+        val dur = player.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: active.durationMs
+        if (dur > 0L) {
+            seekTo((peakMs.toFloat() / dur.toFloat()).coerceIn(0f, 0.95f))
+            Toast.makeText(getApplication(), "Jumped to Best Part", Toast.LENGTH_SHORT).show()
+        }
+    }
+}
+
+fun playForgottenGemsVault() {
+    viewModelScope.launch {
+        val pool = (_state.value.homeShelves.flatMap { it.songs } + _state.value.playlist).distinctBy { it.id }
+        val gems = com.example.kilo.domain.discovery.DiscoveryEngine.forgottenGems(getApplication(), pool)
+        val picked = gems.ifEmpty { pool.shuffled().take(12) }
+        if (picked.isNotEmpty()) {
+            playSongFromShelf(picked.first(), picked)
+            Toast.makeText(getApplication(), "Playing Forgotten Gems Vault", Toast.LENGTH_SHORT).show()
+        }
+    }
 }
 
 fun prevTrack() {
@@ -4094,35 +4155,68 @@ private suspend fun fetchVideoStream(videoId: String): VideoStreamInfo? = withCo
     } else {
         videoId
     }
+    runCatching {
+        StreamResolverProvider.getOrCreate(app).resolveVideo(effectiveId, maxHeight = 720)
+    }.getOrNull()?.let { prism ->
+        return@withContext VideoStreamInfo(
+            videoUrl = prism.videoUrl,
+            audioUrl = prism.audioUrl,
+            userAgent = prism.userAgent,
+            dashManifestUrl = null,
+            requestHeaders = prism.requestHeaders
+        )
+    }
+    YtRepo.fetchVideoStreamInfo(effectiveId)
+}
+
+private suspend fun fetchVideoStream(song: SongItemClean): VideoStreamInfo? = withContext(Dispatchers.IO) {
+    val app = getApplication<Application>()
+    val rawId = song.videoId.ifBlank { song.id }
+    val effectiveId = when {
+        com.example.kilo.spotify.SpotifyPlaceholderResolver.isSpotifyPlaceholderId(rawId) -> {
+            com.example.kilo.spotify.SpotifyPlaceholderResolver.resolveToYouTubeVideoId(app, rawId)
+        }
+        rawId.isBlank() || rawId.startsWith("saavn_") || rawId.startsWith("local:") -> {
+            YtRepo.searchSongs("${song.title} ${song.artist}").firstOrNull()?.videoId?.takeIf { it.isNotBlank() }
+        }
+        else -> rawId
+    } ?: return@withContext null
+    runCatching {
+        StreamResolverProvider.getOrCreate(app).resolveVideo(effectiveId, maxHeight = 720)
+    }.getOrNull()?.let { prism ->
+        return@withContext VideoStreamInfo(
+            videoUrl = prism.videoUrl,
+            audioUrl = prism.audioUrl,
+            userAgent = prism.userAgent,
+            dashManifestUrl = null,
+            requestHeaders = prism.requestHeaders
+        )
+    }
     YtRepo.fetchVideoStreamInfo(effectiveId)
 }
 
 fun toggleVideoMode() {
-if (_state.value.videoMode) {
-videoJob?.cancel()
-val position = player.currentPosition.coerceAtLeast(0L)
-val shouldPlay = player.playWhenReady
-_state.value = _state.value.copy(videoMode = false)
-loadTrack(_state.value.currentIndex, autoPlay = shouldPlay, startPositionMs = position)
-} else {
-startVideo(_state.value.activeSong, player.currentPosition.coerceAtLeast(0L), player.playWhenReady)
-}
+    videoJob?.cancel()
+    _state.value = _state.value.copy(
+        videoMode = !_state.value.videoMode,
+        isLoadingStream = false
+    )
 }
 
 fun playVideo(song: SongItemClean) {
-_state.value = _state.value.copy(playlist = listOf(song), currentIndex = 0)
-setFullScreenPlayer(true)
-startVideo(song, 0L, shouldPlay = true)
+    playSongFromShelf(song, listOf(song), "live_art")
+    setFullScreenPlayer(true)
+    _state.value = _state.value.copy(videoMode = true)
 }
 
 private fun startVideo(song: SongItemClean, positionMs: Long, shouldPlay: Boolean) {
-if (song.videoId.isBlank()) return
+if (song.videoId.isBlank() && song.title.isBlank()) return
 playJob?.cancel()
 videoJob?.cancel()
 _state.value = _state.value.copy(videoMode = true, isLoadingStream = true)
 videoJob = viewModelScope.launch {
 try {
-val stream = fetchVideoStream(song.videoId)
+val stream = fetchVideoStream(song)
 if (stream == null) {
 _state.value = _state.value.copy(videoMode = false, isLoadingStream = false)
 Toast.makeText(getApplication(), "Video stream unavailable for this track", Toast.LENGTH_SHORT).show()
@@ -4131,25 +4225,27 @@ return@launch
 val isWebStream = stream.videoUrl.contains("c=WEB", ignoreCase = true) ||
     stream.userAgent.contains("Firefox", ignoreCase = true) ||
     stream.userAgent.contains("Chrome", ignoreCase = true)
-val dataSourceFactory = DefaultHttpDataSource.Factory()
-.setUserAgent(stream.userAgent)
-.setAllowCrossProtocolRedirects(true)
-.apply {
+val headers = buildMap {
+    put("Accept-Encoding", "identity")
+    putAll(stream.requestHeaders)
     if (isWebStream) {
-        setDefaultRequestProperties(
-            mapOf(
-                "Referer" to "https://www.youtube.com/",
-                "Origin" to "https://www.youtube.com"
-            )
-        )
+        put("Referer", "https://www.youtube.com/")
+        put("Origin", "https://www.youtube.com")
     }
 }
-val mediaFactory = ProgressiveMediaSource.Factory(dataSourceFactory)
+val dataSourceFactory = DefaultHttpDataSource.Factory()
+.setUserAgent(stream.userAgent)
+.setConnectTimeoutMs(5_000)
+.setReadTimeoutMs(8_000)
+.setAllowCrossProtocolRedirects(true)
+.setDefaultRequestProperties(headers)
+val mediaFactory = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(dataSourceFactory)
 val songItem = song.toMediaItem()
+val mediaId = song.videoId.ifBlank { song.id }
 val source = stream.dashManifestUrl?.let { manifestUrl ->
 DashMediaSource.Factory(dataSourceFactory).createMediaSource(
     MediaItem.Builder()
-        .setMediaId(song.videoId)
+        .setMediaId(mediaId)
         .setUri(manifestUrl)
         .setMediaMetadata(songItem.mediaMetadata)
         .build()
@@ -4157,7 +4253,7 @@ DashMediaSource.Factory(dataSourceFactory).createMediaSource(
 } ?: run {
 val videoSource = mediaFactory.createMediaSource(
     MediaItem.Builder()
-        .setMediaId(song.videoId)
+        .setMediaId(mediaId)
         .setUri(stream.videoUrl)
         .setMediaMetadata(songItem.mediaMetadata)
         .build()
@@ -4169,9 +4265,8 @@ MergingMediaSource(videoSource, mediaFactory.createMediaSource(MediaItem.fromUri
 MediaSourceAudit.beforeMutation("set_media_source:video_mode", player)
 MainThreadPlayerGateway.setMediaSource(source)
 if (positionMs > 0L) MainThreadPlayerGateway.seekTo(positionMs)
-if (shouldPlay) MainThreadPlayerGateway.play() else MainThreadPlayerGateway.pause()
-MediaSourceAudit.beforeMutation("prepare:video_mode", player)
 MainThreadPlayerGateway.prepare()
+if (shouldPlay) MainThreadPlayerGateway.play() else MainThreadPlayerGateway.pause()
 // Video mode reuses the same ExoPlayer session; attach the saved
 // equalizer profile to its audio output as soon as the source changes.
 updateAudioEffectSession(true)
@@ -5939,6 +6034,365 @@ fun startKaraokeRecording() {
     }
 }
 
+sealed class SongUpscaleState {
+    data object Idle : SongUpscaleState()
+    data class Upscaling(
+        val title: String,
+        val percent: Int,
+        val estimatedRemainingSeconds: Int = 0
+    ) : SongUpscaleState()
+}
+
+sealed class PlaylistUpscaleState {
+    data object Idle : PlaylistUpscaleState()
+    data class Upscaling(
+        val playlistName: String,
+        val currentIndex: Int,
+        val totalCount: Int,
+        val currentTitle: String,
+        val percent: Int,
+        val estimatedRemainingSeconds: Int = 0
+    ) : PlaylistUpscaleState()
+}
+
+private val _songUpscaleState = MutableStateFlow<SongUpscaleState>(SongUpscaleState.Idle)
+val songUpscaleState: StateFlow<SongUpscaleState> = _songUpscaleState.asStateFlow()
+private var upscaleJob: kotlinx.coroutines.Job? = null
+
+private val _playlistUpscaleState = MutableStateFlow<PlaylistUpscaleState>(PlaylistUpscaleState.Idle)
+val playlistUpscaleState: StateFlow<PlaylistUpscaleState> = _playlistUpscaleState.asStateFlow()
+private var playlistUpscaleJob: kotlinx.coroutines.Job? = null
+
+fun isUpscalerModuleInitialized(): Boolean =
+    preferences.getBoolean("upscaler_module_installed", false) &&
+        com.example.kilo.playback.FatLlamaAudioProcessor.ensureNativeLoaded()
+
+fun isSongAlreadyUpscaledFlac(song: SongItemClean): Boolean {
+    val app = getApplication<Application>()
+    val outDir = java.io.File(app.filesDir, "upscaled_flac")
+    val safeId = song.videoId.ifBlank { song.id }.replace(Regex("[^A-Za-z0-9_-]"), "_").ifBlank { "track" }
+    val outFile = java.io.File(outDir, "${safeId}_24bit96k.flac")
+    return outFile.exists() && outFile.length() > 16_384L
+}
+
+fun cancelSongUpscale() {
+    upscaleJob?.cancel()
+    upscaleJob = null
+    _songUpscaleState.value = SongUpscaleState.Idle
+    Toast.makeText(getApplication(), "Upscaling cancelled", Toast.LENGTH_SHORT).show()
+}
+
+fun cancelPlaylistUpscale() {
+    playlistUpscaleJob?.cancel()
+    playlistUpscaleJob = null
+    _playlistUpscaleState.value = PlaylistUpscaleState.Idle
+    Toast.makeText(getApplication(), "Playlist upscaling cancelled", Toast.LENGTH_SHORT).show()
+}
+
+fun upscaleCurrentQueueForAndroidAuto() {
+    val cur = _state.value
+    if (cur.playlist.isEmpty()) return
+    val idx = cur.currentIndex.coerceIn(0, (cur.playlist.size - 1).coerceAtLeast(0))
+    val ordered = cur.playlist.drop(idx) + cur.playlist.take(idx)
+    upscalePlaylistForAndroidAuto("Active Queue", ordered)
+}
+
+fun upscalePlaylistForAndroidAuto(playlistName: String, songs: List<SongItemClean>) {
+    if (_playlistUpscaleState.value !is PlaylistUpscaleState.Idle) return
+    val pending = songs.distinctBy { it.videoId.ifBlank { it.id } }
+        .filterNot { isSongAlreadyUpscaledFlac(it) }
+    val app = getApplication<Application>()
+    if (pending.isEmpty()) {
+        Toast.makeText(app, "All songs in $playlistName are already 24-bit FLAC for Android Auto", Toast.LENGTH_SHORT).show()
+        return
+    }
+    preferences.edit().putBoolean("upscaler_module_installed", true).apply()
+    com.example.kilo.domain.audio.AudioUpscalerManager.setUpscalerEnabled(true)
+    com.example.kilo.domain.audio.AudioUpscalerManager.setCacheFormat(
+        com.example.kilo.domain.audio.OfflineCacheFormat.UPSCALED_FLAC_24_96
+    )
+    playlistUpscaleJob = viewModelScope.launch(Dispatchers.IO) {
+        val batchStartedAtMs = SystemClock.elapsedRealtime()
+        var smoothedEtaSec = -1f
+        val etaLock = Any()
+        val completedCount = java.util.concurrent.atomic.AtomicInteger(0)
+        val finishedCount = java.util.concurrent.atomic.AtomicInteger(0)
+        val perSongPct = java.util.concurrent.ConcurrentHashMap<Int, Int>()
+        val total = pending.size
+        val permits = kotlinx.coroutines.sync.Semaphore(3)
+        try {
+            kotlinx.coroutines.coroutineScope {
+                pending.mapIndexed { idx, song ->
+                    async {
+                        permits.acquire()
+                        try {
+                            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                            val ok = upscaleSingleSongInternal(song) { songPct, _ ->
+                                perSongPct[idx] = songPct.coerceIn(0, 100)
+                                val sumPct = perSongPct.values.sum()
+                                val overallFrac = (sumPct.toFloat() / (total * 100f)).coerceIn(0.01f, 0.99f)
+                                val overallPct = (overallFrac * 100f).toInt().coerceIn(1, 99)
+                                val elapsedMs = (SystemClock.elapsedRealtime() - batchStartedAtMs).coerceAtLeast(1L)
+                                val etaSec = if (overallFrac >= 0.03f) {
+                                    val raw = ((elapsedMs * (1f - overallFrac)) / overallFrac / 1000f).coerceAtLeast(1f)
+                                    synchronized(etaLock) {
+                                        smoothedEtaSec = if (smoothedEtaSec < 0f) raw else (smoothedEtaSec * 0.72f + raw * 0.28f)
+                                        smoothedEtaSec.toInt().coerceAtLeast(1)
+                                    }
+                                } else 0
+                                _playlistUpscaleState.value = PlaylistUpscaleState.Upscaling(
+                                    playlistName = playlistName,
+                                    currentIndex = (finishedCount.get() + 1).coerceAtMost(total),
+                                    totalCount = total,
+                                    currentTitle = song.title,
+                                    percent = overallPct,
+                                    estimatedRemainingSeconds = etaSec
+                                )
+                            }
+                            perSongPct[idx] = 100
+                            finishedCount.incrementAndGet()
+                            if (ok) completedCount.incrementAndGet()
+                        } finally {
+                            permits.release()
+                        }
+                    }
+                }.awaitAll()
+            }
+            _playlistUpscaleState.value = PlaylistUpscaleState.Idle
+            withContext(Dispatchers.Main) {
+                Toast.makeText(
+                    app,
+                    "Android Auto ready: ${completedCount.get()}/$total tracks upscaled to 24-bit FLAC",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        } catch (_: kotlinx.coroutines.CancellationException) {
+            _playlistUpscaleState.value = PlaylistUpscaleState.Idle
+        } catch (t: Throwable) {
+            _playlistUpscaleState.value = PlaylistUpscaleState.Idle
+            withContext(Dispatchers.Main) {
+                Toast.makeText(app, "Playlist upscale paused: ${t.message ?: "error"}", Toast.LENGTH_SHORT).show()
+            }
+        } finally {
+            playlistUpscaleJob = null
+        }
+    }
+}
+
+fun installAndUpscaleSong(song: SongItemClean) {
+    if (_songUpscaleState.value !is SongUpscaleState.Idle) return
+    val app = getApplication<Application>()
+    preferences.edit().putBoolean("upscaler_module_installed", true).apply()
+    com.example.kilo.domain.audio.AudioUpscalerManager.setUpscalerEnabled(true)
+    com.example.kilo.domain.audio.AudioUpscalerManager.setCacheFormat(
+        com.example.kilo.domain.audio.OfflineCacheFormat.UPSCALED_FLAC_24_96
+    )
+
+    upscaleJob = viewModelScope.launch(Dispatchers.IO) {
+        var phaseStartedAtMs = SystemClock.elapsedRealtime()
+        var smoothedEta = -1f
+        var lastPhase = 0
+        fun emitPhaseProgress(pct: Int, phaseFrac: Float, phase: Int) {
+            if (phase != lastPhase) {
+                lastPhase = phase
+                phaseStartedAtMs = SystemClock.elapsedRealtime()
+                smoothedEta = -1f
+            }
+            val clamped = pct.coerceIn(1, 99)
+            val etaSec = if (phaseFrac >= 0.05f) {
+                val elapsedMs = (SystemClock.elapsedRealtime() - phaseStartedAtMs).coerceAtLeast(1L)
+                val raw = ((elapsedMs * (1f - phaseFrac)) / phaseFrac / 1000f).coerceAtLeast(1f)
+                smoothedEta = if (smoothedEta < 0f) raw else (smoothedEta * 0.72f + raw * 0.28f)
+                smoothedEta.toInt().coerceAtLeast(1)
+            } else 0
+            _songUpscaleState.value = SongUpscaleState.Upscaling(song.title, clamped, etaSec)
+        }
+        emitPhaseProgress(4, 0f, 1)
+        try {
+            val ok = upscaleSingleSongInternal(song) { pct, phaseFrac ->
+                val phase = if (pct < 36) 1 else 2
+                emitPhaseProgress(pct, phaseFrac, phase)
+            }
+            _songUpscaleState.value = SongUpscaleState.Idle
+            withContext(Dispatchers.Main) {
+                Toast.makeText(
+                    app,
+                    if (ok) "Upscaled to 24-bit Hi-Res FLAC" else "Stream unavailable or failed to upscale",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        } catch (_: kotlinx.coroutines.CancellationException) {
+            _songUpscaleState.value = SongUpscaleState.Idle
+        } catch (t: Throwable) {
+            _songUpscaleState.value = SongUpscaleState.Idle
+            withContext(Dispatchers.Main) {
+                Toast.makeText(app, "Upscale failed: ${t.message ?: "error"}", Toast.LENGTH_SHORT).show()
+            }
+        } finally {
+            upscaleJob = null
+        }
+    }
+}
+
+private suspend fun upscaleSingleSongInternal(
+    song: SongItemClean,
+    onProgress: (pct: Int, phaseFrac: Float) -> Unit
+): Boolean {
+    val app = getApplication<Application>()
+    com.example.kilo.playback.FatLlamaAudioProcessor.ensureNativeLoaded()
+    val outDir = java.io.File(app.filesDir, "upscaled_flac").apply { mkdirs() }
+    val safeId = song.videoId.ifBlank { song.id }.replace(Regex("[^A-Za-z0-9_-]"), "_").ifBlank { "track" }
+    val outFile = java.io.File(outDir, "${safeId}_24bit96k.flac")
+    if (outFile.exists() && outFile.length() > 16_384L) {
+        onProgress(99, 0.99f)
+        return true
+    }
+
+    val srcUri: Uri? = when {
+        song.audioUrl.startsWith("content://") || song.audioUrl.startsWith("file://") -> Uri.parse(song.audioUrl)
+        else -> {
+            val tempDir = java.io.File(app.cacheDir, "karaoke_stems").apply { mkdirs() }
+            val resolved = resolveAudioFileForSing(app, song, tempDir, safeId) { dlFrac ->
+                onProgress((5 + (dlFrac * 30f)).toInt(), dlFrac.coerceIn(0f, 0.99f))
+            }
+            resolved?.let { Uri.fromFile(it) }
+        }
+    }
+    kotlinx.coroutines.currentCoroutineContext().ensureActive()
+    if (srcUri == null) return false
+
+    onProgress(36, 0f)
+    val partFlacFile = java.io.File(outDir, "${safeId}_24bit96k.flac.part")
+    partFlacFile.delete()
+    var flacHandle = 0L
+    var totalFramesRead = 0L
+    var outSampleRate = 96000
+    var lastEmitPct = 36
+    var lastEmitTimeMs = SystemClock.elapsedRealtime()
+    try {
+        com.example.kilo.karaoke.AudioStreamDecoder(app, srcUri).use { decoder ->
+            val inRate = decoder.sampleRate.takeIf { it > 0 } ?: 48000
+            outSampleRate = if (inRate == 44100) 88200 else 96000
+            flacHandle = com.example.kilo.playback.NativeAudioEngine.nativeBeginUpscaledFlac(
+                outPath = partFlacFile.absolutePath,
+                sourceSampleRate = inRate,
+                title = song.title,
+                artist = song.artist,
+                album = song.album,
+                isrc = "",
+                coverArt = null
+            )
+            if (flacHandle == 0L) {
+                throw IllegalStateException("Could not initialize native FLAC encoder")
+            }
+            val estFrames = decoder.totalFrames
+                .takeIf { it > 0L }
+                ?: (song.durationMs.takeIf { it > 0L }?.let { it * inRate / 1000L })
+                ?: (inRate.toLong() * 200L)
+            while (true) {
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                val chunk = decoder.readChunk() ?: break
+                val frames = chunk.size / 2
+                if (frames > 0) {
+                    val chunkOk = com.example.kilo.playback.NativeAudioEngine.nativeWriteUpscaledFlacChunk(
+                        flacHandle, chunk, frames
+                    )
+                    if (!chunkOk) throw IllegalStateException("Native FLAC chunk write failed")
+                    totalFramesRead += frames
+                }
+                val decodeFrac = (totalFramesRead.toFloat() / estFrames.coerceAtLeast(1L).toFloat()).coerceIn(0f, 0.99f)
+                val pct = (36 + (61f * decodeFrac)).toInt()
+                val nowEmitMs = SystemClock.elapsedRealtime()
+                if (pct >= lastEmitPct + 1 || nowEmitMs - lastEmitTimeMs >= 450L) {
+                    lastEmitPct = pct
+                    lastEmitTimeMs = nowEmitMs
+                    onProgress(pct, decodeFrac)
+                }
+            }
+        }
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        if (totalFramesRead < 2048L) {
+            com.example.kilo.playback.NativeAudioEngine.nativeAbortUpscaledFlac(flacHandle)
+            flacHandle = 0L
+            partFlacFile.delete()
+            return false
+        }
+        val finished = com.example.kilo.playback.NativeAudioEngine.nativeFinishUpscaledFlac(flacHandle)
+        flacHandle = 0L
+        val ok = finished && partFlacFile.exists() && partFlacFile.length() > 128L
+        if (ok) {
+            outFile.delete()
+            partFlacFile.renameTo(outFile)
+            val flacUriStr = Uri.fromFile(outFile).toString()
+            val flacCodecLabel = "FLAC \u2022 24-bit \u2022 ${outSampleRate / 1000} kHz \u2022 Lossless"
+            runCatching {
+                val dlJson = runCatching {
+                    JSONObject(preferences.getString("downloaded_song_uris", "{}") ?: "{}")
+                }.getOrDefault(JSONObject())
+                if (song.id.isNotBlank()) dlJson.put(song.id, flacUriStr)
+                if (song.videoId.isNotBlank()) dlJson.put(song.videoId, flacUriStr)
+                dlJson.put(safeId, flacUriStr)
+                preferences.edit().putString("downloaded_song_uris", dlJson.toString()).apply()
+            }
+            val updatedSong = song.copy(
+                audioUrl = flacUriStr,
+                isDownloaded = true,
+                codecInfo = flacCodecLabel
+            )
+            PlaybackRepository.remember(updatedSong)
+            LosslessSource.register(updatedSong)
+            runCatching {
+                com.example.kilo.data.local.SmartOfflineCacheManager.recordCachedFile(
+                    context = app,
+                    trackKey = safeId,
+                    file = outFile,
+                    pinned = true
+                )
+            }
+            runCatching {
+                com.example.kilo.domain.audio.AudioUpscalerManager.configureForTrack(
+                    context = app,
+                    sourceBadge = "Upscaled FLAC",
+                    isLosslessNative = true,
+                    sampleRateHz = outSampleRate
+                )
+            }
+            withContext(Dispatchers.Main) {
+                val curState = _state.value
+                val newPlaylist = curState.playlist.map { item ->
+                    if (item.id == song.id || (song.videoId.isNotBlank() && item.videoId == song.videoId)) {
+                        item.copy(audioUrl = flacUriStr, isDownloaded = true, codecInfo = flacCodecLabel)
+                    } else item
+                }
+                val curActive = curState.activeSong
+                val isCurrentSong = curActive.id == song.id ||
+                    (song.videoId.isNotBlank() && curActive.videoId == song.videoId)
+                _state.value = curState.copy(
+                    playlist = newPlaylist,
+                    activeCodecBadge = if (isCurrentSong) "FLAC 24-BIT" else curState.activeCodecBadge,
+                    activeCodecDetail = if (isCurrentSong) flacCodecLabel else curState.activeCodecDetail
+                )
+                if (isCurrentSong) {
+                    val resumePos = player.currentPosition.coerceAtLeast(0L)
+                    val wasPlaying = player.playWhenReady
+                    val idx = curState.currentIndex.coerceIn(0, (newPlaylist.size - 1).coerceAtLeast(0))
+                    loadTrack(idx, autoPlay = wasPlaying, startPositionMs = resumePos)
+                }
+            }
+        } else {
+            partFlacFile.delete()
+        }
+        return ok
+    } finally {
+        if (flacHandle != 0L) {
+            runCatching { com.example.kilo.playback.NativeAudioEngine.nativeAbortUpscaledFlac(flacHandle) }
+        }
+        if (partFlacFile.exists()) {
+            runCatching { partFlacFile.delete() }
+        }
+    }
+}
+
 sealed class RecordingEnhanceState {
     data object Idle : RecordingEnhanceState()
     data class DownloadingModel(val percent: Int) : RecordingEnhanceState()
@@ -6189,7 +6643,7 @@ return cm?.isActiveNetworkMetered == true
 private fun updateActiveCodecInfo() {
 val activeSong = _state.value.activeSong
 if (activeSong.isDownloaded) {
-val badge = "OFFLINE CACHE"
+val badge = if (activeSong.codecInfo.contains("FLAC", ignoreCase = true)) "FLAC 24-BIT" else "OFFLINE CACHE"
 if (_state.value.activeCodecBadge != badge) {
 _state.value = _state.value.copy(
 activeCodecBadge = badge,
@@ -7159,10 +7613,14 @@ private fun resolveAudioFileForSing(
 app: Application,
 song: SongItemClean,
 stemsDir: java.io.File,
-safeId: String
+safeId: String,
+onProgress: ((Float) -> Unit)? = null
 ): java.io.File? {
 val outFile = java.io.File(stemsDir, "${safeId}_src.audio")
-if (outFile.exists() && outFile.length() > 16_384L) return outFile
+if (outFile.exists() && outFile.length() > 16_384L) {
+    onProgress?.invoke(1f)
+    return outFile
+}
 return runCatching {
 val localUriStr = song.audioUrl.takeIf { song.isDownloaded && it.isNotBlank() }
 if (localUriStr != null) {
@@ -7176,18 +7634,31 @@ if (parsed.scheme == "file" && !filePath.isNullOrBlank()) {
 val f = java.io.File(filePath)
 if (f.exists() && f.length() > 16_384L) return@runCatching f
 } else {
+val partFile = java.io.File(stemsDir, "${safeId}_src.audio.part")
 app.contentResolver.openInputStream(parsed)?.use { input ->
-outFile.outputStream().use { output -> input.copyTo(output) }
+partFile.outputStream().use { output -> input.copyTo(output) }
 }
-if (outFile.exists() && outFile.length() > 16_384L) return@runCatching outFile
+if (partFile.exists() && partFile.length() > 16_384L) {
+    partFile.renameTo(outFile)
+    onProgress?.invoke(1f)
+    return@runCatching outFile
+}
+partFile.delete()
 }
 }
 }
-        val streamVid = song.videoId.takeIf { it.isNotBlank() } ?: return@runCatching null
+        com.example.kilo.spotify.SpotifyPlaceholderResolver.init(app)
+        val rawVid = song.videoId.ifBlank { song.id }
+        val streamVid = if (com.example.kilo.spotify.SpotifyPlaceholderResolver.isSpotifyPlaceholderId(rawVid)) {
+            com.example.kilo.spotify.SpotifyPlaceholderResolver.resolveToYouTubeVideoId(app, rawVid)
+        } else {
+            rawVid.takeIf { it.isNotBlank() && !it.startsWith("local:") && !it.startsWith("karaoke_rec_") }
+        }
         fun downloadStream(info: StreamInfo): java.io.File? {
+            val partFile = java.io.File(stemsDir, "${safeId}_src.audio.part")
             val conn = (java.net.URL(info.url).openConnection() as java.net.HttpURLConnection).apply {
-                connectTimeout = 15_000
-                readTimeout = 30_000
+                connectTimeout = 8_000
+                readTimeout = 15_000
                 instanceFollowRedirects = true
                 setRequestProperty("User-Agent", info.userAgent)
                 val host = java.net.URL(info.url).host.orEmpty()
@@ -7200,29 +7671,81 @@ if (outFile.exists() && outFile.length() > 16_384L) return@runCatching outFile
             }
             return try {
                 if (conn.responseCode !in 200..299) return null
+                val totalBytes = conn.contentLengthLong.takeIf { it > 0L } ?: info.contentLength ?: -1L
+                val buf = ByteArray(131_072)
+                var copied = 0L
+                var lastPct = -1
                 conn.inputStream.use { input ->
-                    java.io.BufferedOutputStream(outFile.outputStream(), 65_536).use { output ->
-                        input.copyTo(output, 65_536)
+                    java.io.BufferedOutputStream(partFile.outputStream(), 131_072).use { output ->
+                        while (true) {
+                            val read = input.read(buf)
+                            if (read <= 0) break
+                            output.write(buf, 0, read)
+                            copied += read
+                            if (totalBytes > 0L) {
+                                val pct = ((copied * 100L) / totalBytes).toInt().coerceIn(0, 100)
+                                if (pct >= lastPct + 3) {
+                                    lastPct = pct
+                                    onProgress?.invoke(pct / 100f)
+                                }
+                            }
+                        }
                     }
                 }
-                outFile.takeIf { it.exists() && it.length() > 16_384L }
+                if (partFile.exists() && partFile.length() > 16_384L) {
+                    outFile.delete()
+                    partFile.renameTo(outFile)
+                    onProgress?.invoke(1f)
+                    outFile
+                } else {
+                    partFile.delete()
+                    null
+                }
+            } catch (t: Throwable) {
+                partFile.delete()
+                null
             } finally {
                 conn.disconnect()
             }
         }
-        val initialInfo = PlaybackRepository.resolvedStream(streamVid)
-            ?: runCatching { StreamResolverProvider.get()?.resolve(streamVid) }.getOrNull()
-            ?: FastStream.get(streamVid, { id -> YtRepo.fetchStream(id) }, app)
-            ?: YtRepo.fetchStream(streamVid)
-            ?: return@runCatching null
-        downloadStream(initialInfo)?.let { return@runCatching it }
-        FastStream.invalidate(streamVid)
-        PlaybackRepository.invalidateResolvedStream(streamVid)
-        StreamResolverProvider.get()?.invalidate(streamVid, refused = true)
-        val refreshedInfo = runCatching { StreamResolverProvider.get()?.resolveFresh(streamVid) }.getOrNull()
-            ?: YtRepo.fetchStream(streamVid)
-            ?: return@runCatching null
-        downloadStream(refreshedInfo)
+        val initialInfo = if (!streamVid.isNullOrBlank()) {
+            PlaybackRepository.resolvedStream(streamVid)
+                ?: YtRepo.fetchStream(streamVid)
+                ?: runCatching { StreamResolverProvider.get()?.resolve(streamVid) }.getOrNull()
+        } else null
+        if (initialInfo != null) {
+            downloadStream(initialInfo)?.let { return@runCatching it }
+            if (!streamVid.isNullOrBlank()) {
+                FastStream.invalidate(streamVid)
+                PlaybackRepository.invalidateResolvedStream(streamVid)
+                StreamResolverProvider.get()?.invalidate(streamVid, refused = true)
+                val refreshedInfo = YtRepo.fetchStream(streamVid)
+                    ?: runCatching { StreamResolverProvider.get()?.resolveFresh(streamVid) }.getOrNull()
+                if (refreshedInfo != null) {
+                    downloadStream(refreshedInfo)?.let { return@runCatching it }
+                }
+            }
+        }
+        // Fallback to JioSaavn 320k if YouTube download failed or song has no YouTube videoId
+        val saavnFallback = kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+            kotlinx.coroutines.withTimeoutOrNull(4_000L) {
+                com.example.kilo.data.remote.jiosaavn.JioSaavnProvider
+                    .resolveStream(song.title, song.artist, song.durationMs)
+            }
+        }
+        if (saavnFallback != null) {
+            val saavnInfo = StreamInfo(
+                url = saavnFallback.streamUrl,
+                codec = "AAC • 48.0 kHz • 320 kbps",
+                userAgent = "Mozilla/5.0",
+                requestHeaders = mapOf("User-Agent" to "Mozilla/5.0", "Accept-Encoding" to "identity"),
+                bitrateKbps = 320,
+                videoId = streamVid ?: safeId,
+                clientId = saavnFallback.providerName
+            )
+            return@runCatching downloadStream(saavnInfo)
+        }
+        null
 }.getOrNull()
 }
 

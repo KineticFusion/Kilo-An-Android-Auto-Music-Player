@@ -41,7 +41,8 @@ data class VideoStreamInfo(
     val videoUrl: String,
     val audioUrl: String?,
     val userAgent: String,
-    val dashManifestUrl: String? = null
+    val dashManifestUrl: String? = null,
+    val requestHeaders: Map<String, String> = emptyMap()
 )
 
 data class DownloadTaskState(

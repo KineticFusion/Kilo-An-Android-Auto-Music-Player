@@ -8,8 +8,10 @@ import com.example.kilo.models.ArtistItem
 import com.example.kilo.models.HomeShelfOption
 import com.example.kilo.streaming.StreamInfo
 import okhttp3.ConnectionPool
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import org.schabi.newpipe.extractor.playlist.PlaylistInfo
@@ -30,6 +32,7 @@ import java.util.Locale
 import java.util.concurrent.Callable
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ExecutorCompletionService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
@@ -98,8 +101,8 @@ object YtRepo {
         )
     )
 
-    /** A bounded race for the two legacy player clients; never serially waits on both. */
-    private val legacyStreamPool = Executors.newFixedThreadPool(2) { task ->
+    /** A bounded race for the fast player clients; never serially waits on slow/dead clients. */
+    private val legacyStreamPool = Executors.newFixedThreadPool(4) { task ->
         Thread(task, "kilo-legacy-stream").apply { isDaemon = true }
     }
 
@@ -107,9 +110,9 @@ object YtRepo {
     private val inFlightStreams = ConcurrentHashMap<String, CompletableFuture<StreamInfo?>>()
     private val sharedWarmupClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
-            .connectionPool(ConnectionPool(8, 5, TimeUnit.MINUTES))
-            .connectTimeout(4, TimeUnit.SECONDS)
-            .readTimeout(6, TimeUnit.SECONDS)
+            .connectionPool(ConnectionPool(12, 5, TimeUnit.MINUTES))
+            .connectTimeout(2500, TimeUnit.MILLISECONDS)
+            .readTimeout(3500, TimeUnit.MILLISECONDS)
             .build()
     }
 
@@ -794,9 +797,29 @@ object YtRepo {
     }
 
     private fun fetchStreamLegacy(videoId: String): StreamInfo? {
-        for (client in streamClients) {
-            val resolved = fetchStreamLegacy(videoId, client)
-            if (resolved != null) return resolved
+        // Race the fast unthrottled direct-URL clients (VISIONOS + ANDROID_VR) in parallel
+        // via pooled HTTP/2 OkHttp so the first valid StreamInfo wins in ~150-300ms.
+        val fastClients = streamClients.filter { it.name != "WEB_REMIX" }
+        val completion = ExecutorCompletionService<StreamInfo?>(legacyStreamPool)
+        val futures = fastClients.map { client ->
+            completion.submit(Callable { fetchStreamLegacy(videoId, client) })
+        }
+        val deadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(3_500L)
+        for (i in fastClients.indices) {
+            val remainingMs = TimeUnit.NANOSECONDS.toMillis(deadlineNs - System.nanoTime()).coerceAtLeast(1L)
+            val completed = runCatching { completion.poll(remainingMs, TimeUnit.MILLISECONDS) }.getOrNull() ?: break
+            val winner = runCatching { completed.get() }.getOrNull()
+            if (winner != null) {
+                futures.forEach { if (!it.isDone) it.cancel(true) }
+                return winner
+            }
+        }
+        futures.forEach { if (!it.isDone) it.cancel(true) }
+
+        // Fallback to WEB_REMIX only if fast direct-URL clients failed
+        val webClient = streamClients.firstOrNull { it.name == "WEB_REMIX" }
+        if (webClient != null) {
+            fetchStreamLegacy(videoId, webClient)?.let { return it }
         }
         Log.w(TAG, "legacy stream clients all failed id=$videoId")
         return null
@@ -848,28 +871,13 @@ object YtRepo {
     }
 
     private fun fetchVideoStreamForClient(videoId: String, client: StreamClient): com.example.kilo.models.VideoStreamInfo? {
-        var conn: HttpURLConnection? = null
         return try {
             val baseOrigin = if (client.name == "WEB_REMIX") ORIGIN else "https://www.youtube.com"
-            conn = (URL("$baseOrigin/youtubei/v1/player?prettyPrint=false")
-                .openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                doOutput = true
-                connectTimeout = 4_000
-                readTimeout = 4_000
-                setRequestProperty("Content-Type", "application/json")
-                setRequestProperty("User-Agent", client.userAgent)
-                setRequestProperty("Origin", baseOrigin)
-                setRequestProperty("Referer", "$baseOrigin/")
-                setRequestProperty("X-Goog-Api-Format-Version", "2")
-                setRequestProperty("X-YouTube-Client-Name", client.clientId)
-                setRequestProperty("X-YouTube-Client-Version", client.version)
-            }
             val clientJson = JSONObject().apply {
                 put("clientName", client.name)
                 put("clientVersion", client.version)
                 put("hl", "en")
-                put("gl", "IN")
+                put("gl", regionCode())
                 client.extra.forEach { (k, v) -> put(k, v) }
             }
             val payload = JSONObject().apply {
@@ -878,15 +886,28 @@ object YtRepo {
                 put("racyCheckOk", true)
                 put("context", JSONObject().put("client", clientJson))
             }
-            OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(payload.toString()) }
-            if (conn.responseCode !in 200..299) return null
-            val res = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+            val req = Request.Builder()
+                .url("$baseOrigin/youtubei/v1/player?prettyPrint=false")
+                .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .header("User-Agent", client.userAgent)
+                .header("Origin", baseOrigin)
+                .header("Referer", "$baseOrigin/")
+                .header("X-Goog-Api-Format-Version", "2")
+                .header("X-YouTube-Client-Name", client.clientId)
+                .header("X-YouTube-Client-Version", client.version)
+                .build()
+            val bodyStr = sharedWarmupClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return null
+                resp.body?.string().orEmpty()
+            }
+            if (bodyStr.isBlank()) return null
+            val res = JSONObject(bodyStr)
             if (res.optJSONObject("playabilityStatus")?.optString("status") != "OK") return null
             val streamingData = res.optJSONObject("streamingData") ?: return null
 
             val adaptive = streamingData.optJSONArray("adaptiveFormats")
             var bestVideoUrl = ""
-            var bestVideoHeight = -1
+            var bestVideoScore = -1
             var bestAudioUrl = ""
             var bestAudioBr = -1
             if (adaptive != null) {
@@ -895,10 +916,20 @@ object YtRepo {
                     val mime = f.optString("mimeType")
                     val url = f.optString("url")
                     if (url.isBlank()) continue
+                    if (client.name != "WEB_REMIX" && Regex("[?&]n=").containsMatchIn(url)) continue
                     if (mime.startsWith("video/mp4") || mime.startsWith("video/webm")) {
                         val h = f.optInt("height", 0)
-                        if (h in 1..1080 && h > bestVideoHeight) {
-                            bestVideoHeight = h
+                        if (h !in 1..1080) continue
+                        // Prefer H.264/avc1 (universal hardware decode) and <=720p for instant start
+                        val codecBonus = when {
+                            mime.contains("avc1", ignoreCase = true) -> 2000
+                            mime.contains("vp9", ignoreCase = true) -> 1000
+                            else -> 0 // av01/other
+                        }
+                        val resScore = if (h <= 720) h else 720 - (h - 720) / 4
+                        val score = codecBonus + resScore
+                        if (score > bestVideoScore) {
+                            bestVideoScore = score
                             bestVideoUrl = url
                         }
                     } else if (mime.startsWith("audio/")) {
@@ -921,6 +952,7 @@ object YtRepo {
                 for (i in 0 until formats.length()) {
                     val f = formats.optJSONObject(i) ?: continue
                     val url = f.optString("url")
+                    if (client.name != "WEB_REMIX" && Regex("[?&]n=").containsMatchIn(url)) continue
                     val h = f.optInt("height", 0)
                     if (url.isNotBlank() && h >= muxedHeight) {
                         muxedHeight = h
@@ -935,34 +967,17 @@ object YtRepo {
             if (hls != null) com.example.kilo.models.VideoStreamInfo(hls, null, client.userAgent, null) else null
         } catch (_: Exception) {
             null
-        } finally {
-            conn?.disconnect()
         }
     }
 
     private fun fetchStreamLegacy(videoId: String, client: StreamClient): StreamInfo? {
-        var conn: HttpURLConnection? = null
         return try {
             val baseOrigin = if (client.name == "WEB_REMIX") ORIGIN else "https://www.youtube.com"
-            conn = (URL("$baseOrigin/youtubei/v1/player?prettyPrint=false")
-                .openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                doOutput = true
-                connectTimeout = 3_500
-                readTimeout = 3_500
-                setRequestProperty("Content-Type", "application/json")
-                setRequestProperty("User-Agent", client.userAgent)
-                setRequestProperty("Origin", baseOrigin)
-                setRequestProperty("Referer", "$baseOrigin/")
-                setRequestProperty("X-Goog-Api-Format-Version", "2")
-                setRequestProperty("X-YouTube-Client-Name", client.clientId)
-                setRequestProperty("X-YouTube-Client-Version", client.version)
-            }
             val clientJson = JSONObject().apply {
                 put("clientName", client.name)
                 put("clientVersion", client.version)
                 put("hl", "en")
-                put("gl", "IN")
+                put("gl", regionCode())
                 client.extra.forEach { (k, v) -> put(k, v) }
             }
             val payload = JSONObject().apply {
@@ -971,49 +986,76 @@ object YtRepo {
                 put("racyCheckOk", true)
                 put("context", JSONObject().put("client", clientJson))
             }
-            OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(payload.toString()) }
-            val code = conn.responseCode
-            if (code !in 200..299) {
-                Log.e(TAG, "player(${client.name}) HTTP $code")
-                return null
+            val req = Request.Builder()
+                .url("$baseOrigin/youtubei/v1/player?prettyPrint=false")
+                .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .header("User-Agent", client.userAgent)
+                .header("Origin", baseOrigin)
+                .header("Referer", "$baseOrigin/")
+                .header("X-Goog-Api-Format-Version", "2")
+                .header("X-YouTube-Client-Name", client.clientId)
+                .header("X-YouTube-Client-Version", client.version)
+                .build()
+            val text = sharedWarmupClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    Log.e(TAG, "player(${client.name}) HTTP ${resp.code}")
+                    return null
+                }
+                resp.body?.string().orEmpty()
             }
-            val text = conn.inputStream.bufferedReader().use { it.readText() }
+            if (text.isBlank()) return null
             val res = JSONObject(text)
             val status = res.optJSONObject("playabilityStatus")?.optString("status")
             if (status != "OK") {
                 Log.e(TAG, "player(${client.name}) status=$status for $videoId")
                 return null
             }
-            val formats = res.optJSONObject("streamingData")?.optJSONArray("adaptiveFormats") ?: return null
+            val streamingData = res.optJSONObject("streamingData") ?: return null
+            val formats = streamingData.optJSONArray("adaptiveFormats") ?: return null
+            val now = System.currentTimeMillis()
+            val expiresInSeconds = streamingData.optString("expiresInSeconds").toLongOrNull()
             var bestUrl = ""
             var bestBitrate = -1
             var bestScore = -1
+            var bestItag = 0
+            var bestMime = ""
+            var bestContentLength: Long? = null
             var label = ""
             for (i in 0 until formats.length()) {
                 val f = formats.getJSONObject(i)
                 val mime = f.optString("mimeType")
                 val url = f.optString("url")
+                if (!mime.startsWith("audio/") || url.isBlank()) continue
+                // Reject n-throttled URLs on direct clients so playback & seeking stay full-speed
+                if (client.name != "WEB_REMIX" && Regex("[?&]n=").containsMatchIn(url)) continue
                 val br = f.optInt("bitrate", 0)
                 val itag = f.optInt("itag", 0)
-                if (mime.startsWith("audio/") && url.isNotEmpty()) {
-                    // Priority score: itag 251 (Opus high 160k) = 300k, itag 141 = 280k, itag 140 (AAC 128k) = 250k
-                    val score = when (itag) {
-                        251 -> 300000 + br
-                        141 -> 280000 + br
-                        140 -> 250000 + br
-                        else -> br
-                    }
-                    if (score > bestScore) {
-                        bestScore = score
-                        bestBitrate = br
-                        bestUrl = url
-                        val kbps = (br / 1000).coerceAtLeast(128)
-                        label = if (mime.contains("opus") || itag == 251) "Opus • 48.0 kHz • $kbps kbps • Stereo"
-                        else "AAC • 44.1 kHz • $kbps kbps • Stereo"
-                    }
+                // Priority score: itag 251 (Opus high 160k) = 300k, itag 141 = 280k, itag 140 (AAC 128k) = 250k
+                val score = when (itag) {
+                    251 -> 300000 + br
+                    141 -> 280000 + br
+                    140 -> 250000 + br
+                    else -> br
+                }
+                if (score > bestScore) {
+                    bestScore = score
+                    bestBitrate = br
+                    bestUrl = url
+                    bestItag = itag
+                    bestMime = mime
+                    bestContentLength = f.optString("contentLength").toLongOrNull()
+                        ?: Regex("[?&]clen=(\\d+)").find(url)?.groupValues?.get(1)?.toLongOrNull()
+                    val kbps = (br / 1000).coerceAtLeast(128)
+                    label = if (mime.contains("opus") || itag == 251) "Opus • 48.0 kHz • $kbps kbps • Stereo"
+                    else "AAC • 44.1 kHz • $kbps kbps • Stereo"
                 }
             }
-            bestUrl.takeIf(String::isNotEmpty)?.let {
+            bestUrl.takeIf(String::isNotEmpty)?.let { url ->
+                val urlExpire = Regex("[?&]expire=(\\d+)").find(url)?.groupValues?.get(1)?.toLongOrNull()
+                    ?.let { (if (it < 10_000_000_000L) it * 1_000L else it) - 120_000L }
+                val fallbackExpire = expiresInSeconds?.let { now + (it * 1_000L - 120_000L).coerceAtLeast(60_000L) }
+                    ?: (now + 4L * 3600_000L)
+                val expireMs = urlExpire?.takeIf { it > now + 60_000L } ?: fallbackExpire
                 val headers = if (client.name == "WEB_REMIX") {
                     mapOf(
                         "User-Agent" to client.userAgent,
@@ -1028,20 +1070,22 @@ object YtRepo {
                     )
                 }
                 StreamInfo(
-                    url = it,
+                    url = url,
                     codec = label,
                     userAgent = client.userAgent,
                     requestHeaders = headers,
                     bitrateKbps = bestBitrate / 1_000,
+                    expiresAtEpochMs = expireMs,
                     videoId = videoId,
-                    clientId = client.name
+                    clientId = client.name,
+                    itag = bestItag,
+                    mime = bestMime,
+                    contentLength = bestContentLength
                 )
             }
         } catch (e: Exception) {
             Log.e(TAG, "player(${client.name}) failed", e)
             null
-        } finally {
-            conn?.disconnect()
         }
     }
 

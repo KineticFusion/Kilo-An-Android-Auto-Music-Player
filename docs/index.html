@@ -899,7 +899,7 @@
     <div class="container">
       <a href="#releases" class="pill-badge">
         <span class="pill-dot"></span>
-        <span id="hero-version">v3.7.1 &middot; Direct APK</span>
+        <span id="hero-version">v3.8.0 &middot; Direct APK</span>
       </a>
 
       <h1>Spotify &amp; YouTube Music.<br /><span>Built for phone &amp; car.</span></h1>
@@ -1113,7 +1113,7 @@
       <div class="release-box">
         <div class="release-top">
           <div class="release-meta">
-            <span class="version-chip" id="rel-tag">v3.7.1</span>
+            <span class="version-chip" id="rel-tag">v3.8.0</span>
             <strong id="rel-title">KILO — Latest Signed Release</strong>
             <span id="rel-date" style="color: var(--muted); font-size: 0.84rem;"></span>
           </div>
@@ -1456,11 +1456,11 @@
       }
 
       const fallbackNotes =
-        '### KILO v3.7.1\n' +
-        '- **Full Spotify Import & Instant Playback:** Tokenless & cookie-backed import with duration-scored `TrackMatcher`.\n' +
-        '- **Phone-First Adaptive UI:** Auto-calibrated density across folded phones, 6.1"-6.9" phones, foldables, and tablets.\n' +
-        '- **Clear Studio Recording & Local AI Upscaler:** Hardware noise suppression + Spleeter 2-Stems FP16 ONNX enhancement.\n' +
-        '- **Synced Lyrics & Script Romanizer:** Offline translation + phonetic English script for Korean, Japanese, Indic, Arabic & Cyrillic.';
+        '### KILO v3.8.0\n' +
+        '- **24-Bit/96kHz C++20 Upscaler & Streaming FLAC:** FatLlama-inspired 2x sinc + IST DSP upscaler with `< 2 MB` streaming 24-bit FLAC export, live ETA, and background cancellation.\n' +
+        '- **Playlist & Queue Preloading for Android Auto:** Batch-upscale entire playlists or your active queue concurrently (3 workers) for `0ms` offline Hi-Res playback in the car.\n' +
+        '- **Playback & Seeking Overhaul:** Parallel pooled HTTP/2 stream resolution, 30s in-memory back-buffer, CBR seeking, and automatic JioSaavn 320k / Local FLAC fallback.\n' +
+        '- **Audio Lab, Live Art & Anti-Echo-Chamber Discovery:** 10-band Parametric EQ + AutoEQ, Mashup Deck, Slowed+Reverb, animated Live Art canvas, JioSaavn 320k, and unified deduplicated search.';
 
       function applyRelease(release, stars) {
         if (typeof stars === 'number') {

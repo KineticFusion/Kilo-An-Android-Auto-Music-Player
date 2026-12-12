@@ -277,6 +277,8 @@ import com.example.kilo.ui.components.KiloCard
 import com.example.kilo.ui.components.KiloAlbumCard
 import com.example.kilo.ui.components.KiloButton
 import com.example.kilo.ui.components.KiloHeroCard
+import com.example.kilo.ui.components.AudioLabBottomSheet
+import com.example.kilo.ui.components.TuneVibeBottomSheet
 import com.example.kilo.ui.components.KiloHeader
 import com.example.kilo.ui.components.KiloListItem
 import com.example.kilo.ui.components.KiloMoodCard
@@ -3665,6 +3667,31 @@ private fun LegacyFreshFriendlyHomeScreen(vm: MainViewModel) {
                     }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        var showTuneVibeSheet by remember { mutableStateOf(false) }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(accent.copy(alpha = 0.16f))
+                                .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
+                                .clickable { showTuneVibeSheet = true }
+                                .padding(horizontal = 10.dp, vertical = 7.dp)
+                        ) {
+                            Text(
+                                text = "Tune Vibe",
+                                color = accent,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                        if (showTuneVibeSheet) {
+                            TuneVibeBottomSheet(
+                                accent = accent,
+                                onPlayForgottenGems = { vm.playForgottenGemsVault() },
+                                onDismiss = { showTuneVibeSheet = false }
+                            )
+                        }
                         IconButton(
                             onClick = { vm.setScreen(ScreenNav.SEARCH) },
                             modifier = Modifier
@@ -4182,27 +4209,45 @@ fun BitchordSongRowItem(
                     Box(
                         modifier = Modifier
                             .padding(end = 6.dp)
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(Color.White.copy(alpha = 0.2f))
-                            .padding(horizontal = 4.dp, vertical = 1.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(skin.foreground.copy(alpha = 0.14f))
+                            .padding(horizontal = 5.dp, vertical = 1.dp)
                     ) {
-                        Text("E", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        Text("E", color = skin.foreground, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                     }
                 }
                 Text(
                     text = song.title,
                     color = if (isCurrent) skin.highlight else skin.foreground,
                     fontSize = if (custom["largeText"] == true) 17.sp else 15.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
+                val qBadge = when {
+                    song.codecInfo.contains("FLAC", ignoreCase = true) || song.audioUrl.endsWith(".flac", ignoreCase = true) -> "FLAC"
+                    song.id.startsWith("saavn_") || song.codecInfo.contains("320", ignoreCase = true) -> "320k"
+                    else -> null
+                }
+                if (qBadge != null) {
+                    Box(
+                        modifier = Modifier
+                            .padding(start = 6.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(skin.highlight.copy(alpha = 0.14f))
+                            .padding(horizontal = 5.dp, vertical = 1.dp)
+                    ) {
+                        Text(qBadge, color = skin.highlight, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
             }
             if (subtitleParts.isNotEmpty()) {
                 Text(
                     text = subtitleParts.joinToString(" • "),
                     color = if (custom["highContrast"] == true) skin.foreground.copy(alpha = 0.88f) else skin.mutedForeground,
                     fontSize = if (custom["largeText"] == true) 14.sp else 12.sp,
+                    style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -4241,6 +4286,9 @@ fun SongOverflowMenuButton(
     }
     var expanded by remember(song.id) { mutableStateOf(false) }
     var showSaveDialog by remember(song.id) { mutableStateOf(false) }
+    var showUpscaleInstallDialog by remember(song.id) { mutableStateOf(false) }
+    var upscaleQueuePending by remember(song.id) { mutableStateOf(false) }
+    val upscaleState by vm.songUpscaleState.collectAsState()
     var playlistName by remember(song.id) { mutableStateOf("") }
     var playlistFilter by remember(song.id) { mutableStateOf("") }
     val downloadTask = state.downloadsInProgress[song.id]
@@ -4309,6 +4357,34 @@ fun SongOverflowMenuButton(
                 onClick = { expanded = false; vm.toggleFavorite(song.id) }
             )
             DropdownMenuItem(
+                text = { Text("Upscale to 24-bit FLAC") },
+                leadingIcon = { Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = state.activeSkin.highlight) },
+                onClick = {
+                    expanded = false
+                    upscaleQueuePending = false
+                    if (vm.isUpscalerModuleInitialized()) {
+                        vm.installAndUpscaleSong(song)
+                    } else {
+                        showUpscaleInstallDialog = true
+                    }
+                }
+            )
+            if (state.playlist.size > 1) {
+                DropdownMenuItem(
+                    text = { Text("Upscale entire queue (${state.playlist.size})") },
+                    leadingIcon = { Icon(Icons.Default.QueueMusic, contentDescription = null, tint = state.activeSkin.highlight) },
+                    onClick = {
+                        expanded = false
+                        upscaleQueuePending = true
+                        if (vm.isUpscalerModuleInitialized()) {
+                            vm.upscaleCurrentQueueForAndroidAuto()
+                        } else {
+                            showUpscaleInstallDialog = true
+                        }
+                    }
+                )
+            }
+            DropdownMenuItem(
                 text = { Text("Save to playlist") },
                 leadingIcon = { Icon(Icons.Outlined.PlaylistAdd, contentDescription = null) },
                 onClick = { expanded = false; showSaveDialog = true }
@@ -4335,7 +4411,7 @@ fun SongOverflowMenuButton(
                 }
             }
             DropdownMenuItem(
-                text = { Text("Play video") },
+                text = { Text("Live Art") },
                 leadingIcon = { Icon(Icons.Outlined.VideoLibrary, contentDescription = null) },
                 onClick = { expanded = false; vm.playVideo(song) }
             )
@@ -4376,6 +4452,83 @@ fun SongOverflowMenuButton(
                 onClick = { expanded = false; vm.toggleDownloadSong(song) }
             )
         }
+    }
+    if (showUpscaleInstallDialog) {
+        AlertDialog(
+            onDismissRequest = { showUpscaleInstallDialog = false },
+            containerColor = Color(0xFF0D1626),
+            shape = RoundedCornerShape(24.dp),
+            title = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(state.activeSkin.highlight.copy(alpha = 0.16f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Default.GraphicEq, contentDescription = null, tint = state.activeSkin.highlight)
+                    }
+                    Text(
+                        "Enable 24-bit/96kHz Upscaler?",
+                        color = Color(0xFFF1F5FA),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 17.sp
+                    )
+                }
+            },
+            text = {
+                Text(
+                    if (upscaleQueuePending) {
+                        "This will initialize KILO's local C++20 FatLlama 24-bit/96kHz audio upscaler and preload all ${state.playlist.size} tracks in your queue as offline 24-bit FLAC."
+                    } else {
+                        "This will initialize KILO's local C++20 FatLlama 24-bit/96kHz audio upscaler and native libFLAC encoder on your device, then upscale \"${song.title}\" to Hi-Res FLAC."
+                    },
+                    color = Color(0xFF8E9FB5),
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp
+                )
+            },
+            confirmButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (!upscaleQueuePending && state.playlist.size > 1) {
+                        TextButton(
+                            onClick = {
+                                showUpscaleInstallDialog = false
+                                vm.upscaleCurrentQueueForAndroidAuto()
+                            }
+                        ) {
+                            Text("Entire Queue", color = state.activeSkin.highlight, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    Button(
+                        onClick = {
+                            showUpscaleInstallDialog = false
+                            if (upscaleQueuePending) {
+                                vm.upscaleCurrentQueueForAndroidAuto()
+                            } else {
+                                vm.installAndUpscaleSong(song)
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = state.activeSkin.highlight,
+                            contentColor = Color(0xFF080E18)
+                        ),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Text(if (upscaleQueuePending) "Preload Queue" else "Install & Upscale", fontWeight = FontWeight.Bold)
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showUpscaleInstallDialog = false }) {
+                    Text("Cancel", color = Color(0xFF8E9FB5))
+                }
+            }
+        )
     }
     if (showSaveDialog) {
         AlertDialog(
@@ -4622,10 +4775,10 @@ fun BitchordFloatingMiniPlayer(
                     }
                     Spacer(modifier = Modifier.width(12.dp))
                 }
-                Column(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                     Text(
                         text = song.title,
-                        color = Color.White,
+                        color = skin.foreground,
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp,
                         maxLines = 1,
@@ -4633,7 +4786,7 @@ fun BitchordFloatingMiniPlayer(
                     )
                     Text(
                         text = if (showLoading) "Loading song..." else song.artist,
-                        color = Color.White.copy(alpha = 0.68f),
+                        color = skin.mutedForeground,
                         fontSize = 12.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -4641,8 +4794,9 @@ fun BitchordFloatingMiniPlayer(
                 }
             }
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (song.videoId.isNotBlank()) {
+            val isWideMini = LocalConfiguration.current.screenWidthDp >= 520
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                if (isWideMini && song.videoId.isNotBlank()) {
                     IconButton(onClick = { vm.playVideo(song) }, modifier = Modifier.size(36.dp)) {
                         Icon(Icons.Outlined.VideoLibrary, contentDescription = "Watch video", tint = playerAccent)
                     }
@@ -4654,8 +4808,10 @@ fun BitchordFloatingMiniPlayer(
                 ) {
                     Icon(Icons.Filled.Mic, contentDescription = "Sing Karaoke", tint = playerAccent)
                 }
-                IconButton(onClick = { vm.prevTrack() }) {
-                    Icon(Icons.Filled.SkipPrevious, contentDescription = "Previous", tint = skin.foreground.copy(alpha = 0.85f))
+                if (isWideMini) {
+                    IconButton(onClick = { vm.prevTrack() }, modifier = Modifier.size(36.dp)) {
+                        Icon(Icons.Filled.SkipPrevious, contentDescription = "Previous", tint = skin.foreground.copy(alpha = 0.85f))
+                    }
                 }
                 IconButton(
                     onClick = { vm.togglePlay() },
@@ -4890,6 +5046,7 @@ fun BitchordFullScreenPlayer(
     val song = state.activeSong
     val skin = state.activeSkin
     var showPlaybackTools by remember { mutableStateOf(false) }
+    var showAudioLabSheet by remember { mutableStateOf(false) }
     var showTrackCreditsSheet by remember(song.id) { mutableStateOf(false) }
     var showVideoHud by remember(song.id, state.videoMode) { mutableStateOf(true) }
     val singOn by vm.singOn.collectAsState()
@@ -4951,21 +5108,69 @@ fun BitchordFullScreenPlayer(
                 )
         ) {
             if (state.videoMode && state.playerOverlayTab == OverlayTab.NONE) {
-                AndroidView(
-                    factory = { context ->
-                        PlayerView(context).apply {
-                            useController = false
-                            useArtwork = false
-                            setShutterBackgroundColor(android.graphics.Color.BLACK)
-                            resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                            player = vm.activePlayerForVideoView()
+                val liveTransition = rememberInfiniteTransition(label = "liveArtCanvas")
+                val breathScale by liveTransition.animateFloat(
+                    initialValue = 1.05f,
+                    targetValue = 1.16f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(durationMillis = 7500, easing = FastOutSlowInEasing),
+                        repeatMode = RepeatMode.Reverse
+                    ),
+                    label = "liveArtScale"
+                )
+                val driftX by liveTransition.animateFloat(
+                    initialValue = -14f,
+                    targetValue = 14f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(durationMillis = 11000, easing = LinearEasing),
+                        repeatMode = RepeatMode.Reverse
+                    ),
+                    label = "liveArtDriftX"
+                )
+                val driftY by liveTransition.animateFloat(
+                    initialValue = -10f,
+                    targetValue = 10f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(durationMillis = 9000, easing = FastOutSlowInEasing),
+                        repeatMode = RepeatMode.Reverse
+                    ),
+                    label = "liveArtDriftY"
+                )
+                val glowAlpha by liveTransition.animateFloat(
+                    initialValue = 0.24f,
+                    targetValue = 0.52f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(durationMillis = 3200, easing = FastOutSlowInEasing),
+                        repeatMode = RepeatMode.Reverse
+                    ),
+                    label = "liveArtGlow"
+                )
+                AsyncImage(
+                    model = song.coverUrl,
+                    contentDescription = song.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val s = if (state.isPlaying) breathScale else 1.04f
+                            scaleX = s
+                            scaleY = s
+                            translationX = if (state.isPlaying) driftX else 0f
+                            translationY = if (state.isPlaying) driftY else 0f
                         }
-                    },
-                    update = {
-                        it.resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                        it.player = vm.activePlayerForVideoView()
-                    },
-                    modifier = Modifier.fillMaxSize()
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.radialGradient(
+                                listOf(
+                                    playerAccent.copy(alpha = if (state.isPlaying) glowAlpha else 0.18f),
+                                    Color.Black.copy(alpha = 0.25f),
+                                    Color.Black.copy(alpha = 0.88f)
+                                )
+                            )
+                        )
                 )
                 Box(
                     modifier = Modifier
@@ -4976,7 +5181,7 @@ fun BitchordFullScreenPlayer(
                                     Color.Black.copy(alpha = 0.35f),
                                     Color.Transparent,
                                     Color.Black.copy(alpha = 0.45f),
-                                    Color.Black.copy(alpha = 0.88f)
+                                    Color.Black.copy(alpha = 0.90f)
                                 )
                             )
                         )
@@ -5189,6 +5394,126 @@ fun BitchordFullScreenPlayer(
                         )
                     }
                 }
+                val activeUpscale by vm.songUpscaleState.collectAsState()
+                (activeUpscale as? MainViewModel.SongUpscaleState.Upscaling)?.let { up ->
+                    val upFrac = (up.percent.coerceIn(0, 100)) / 100f
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 2.dp, bottom = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Upscaling 24-bit FLAC \u00B7 ${up.percent}%",
+                                color = skin.foreground.copy(alpha = 0.86f),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
+                                maxLines = 1
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = if (up.estimatedRemainingSeconds > 0) "~${up.estimatedRemainingSeconds}s remaining" else "Processing...",
+                                    color = playerAccent,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
+                                    maxLines = 1
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(Color(0xFFFF5252).copy(alpha = 0.22f))
+                                        .border(1.dp, Color(0xFFFF8A80).copy(alpha = 0.45f), RoundedCornerShape(999.dp))
+                                        .clickable { vm.cancelSongUpscale() }
+                                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = "Cancel",
+                                        color = Color(0xFFFF8A80),
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                        LinearProgressIndicator(
+                            progress = { upFrac },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(3.dp)
+                                .clip(RoundedCornerShape(999.dp)),
+                            color = playerAccent,
+                            trackColor = skin.foreground.copy(alpha = 0.14f)
+                        )
+                    }
+                }
+                val activePlUpscale by vm.playlistUpscaleState.collectAsState()
+                (activePlUpscale as? MainViewModel.PlaylistUpscaleState.Upscaling)?.let { plUp ->
+                    val plFrac = (plUp.percent.coerceIn(0, 100)) / 100f
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 2.dp, bottom = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "FLAC (${plUp.currentIndex}/${plUp.totalCount}) \u00B7 ${plUp.currentTitle} \u00B7 ${plUp.percent}%",
+                                color = skin.foreground.copy(alpha = 0.86f),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = if (plUp.estimatedRemainingSeconds > 0) "~${plUp.estimatedRemainingSeconds}s" else "Processing...",
+                                    color = playerAccent,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
+                                    maxLines = 1
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(Color(0xFFFF5252).copy(alpha = 0.22f))
+                                        .border(1.dp, Color(0xFFFF8A80).copy(alpha = 0.45f), RoundedCornerShape(999.dp))
+                                        .clickable { vm.cancelPlaylistUpscale() }
+                                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                                ) {
+                                    Text("Cancel", color = Color(0xFFFF8A80), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                        LinearProgressIndicator(
+                            progress = { plFrac },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(3.dp)
+                                .clip(RoundedCornerShape(999.dp)),
+                            color = playerAccent,
+                            trackColor = skin.foreground.copy(alpha = 0.14f)
+                        )
+                    }
+                }
 
                 Box(
                     modifier = Modifier.weight(1f).fillMaxWidth().padding(vertical = if (compactPhone) 4.dp else 8.dp),
@@ -5339,7 +5664,7 @@ fun BitchordFullScreenPlayer(
                                     modifier = Modifier.pointerInput(song.id) {
                                         detectTapGestures(
                                             onTap = {
-                                                if (!song.id.startsWith("radio:") && song.videoId.isNotBlank()) {
+                                                if (!song.id.startsWith("radio:")) {
                                                     vm.toggleVideoMode()
                                                 }
                                             },
@@ -5592,6 +5917,7 @@ fun BitchordFullScreenPlayer(
                             isSeeking = false
                         },
                         onOpenPlaybackTools = { showPlaybackTools = true },
+                        onOpenAudioLab = { showAudioLabSheet = true },
                         vm = vm
                     )
                 }
@@ -5601,6 +5927,9 @@ fun BitchordFullScreenPlayer(
     }
     if (showPlaybackTools) {
         PlaybackToolsSheet(state = state, vm = vm, onDismiss = { showPlaybackTools = false })
+    }
+    if (showAudioLabSheet) {
+        AudioLabBottomSheet(vm = vm, accent = playerAccent, onDismiss = { showAudioLabSheet = false })
     }
     if (showTrackCreditsSheet) {
         TrackCreditsBottomSheet(
@@ -5986,6 +6315,7 @@ private fun ColumnScope.FullScreenPlayerTransportSection(
     onSeekProgressChange: (Float) -> Unit,
     onSeekFinished: () -> Unit,
     onOpenPlaybackTools: () -> Unit,
+    onOpenAudioLab: () -> Unit = {},
     vm: MainViewModel
 ) {
     val posState by vm.playbackPosition.collectAsState()
@@ -6086,6 +6416,57 @@ private fun ColumnScope.FullScreenPlayerTransportSection(
 
     Spacer(modifier = Modifier.height(if (compactPhone) 4.dp else 10.dp))
 
+    // Row 1: Clean quick-access feature pills (Audio Lab & Best Part)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(999.dp))
+                .background(playerAccent.copy(alpha = 0.16f))
+                .border(1.dp, playerAccent.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
+                .clickable(onClick = onOpenAudioLab)
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = playerAccent, modifier = Modifier.size(14.dp))
+            Text(
+                text = "Audio Lab",
+                color = playerAccent,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(999.dp))
+                .background(skin.foreground.copy(alpha = 0.08f))
+                .border(1.dp, skin.foreground.copy(alpha = 0.16f), RoundedCornerShape(999.dp))
+                .clickable(onClick = vm::jumpToBestPart)
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(Icons.Rounded.Bolt, contentDescription = "Skip to Best Part", tint = playerAccent, modifier = Modifier.size(14.dp))
+            Text(
+                text = "Best Part",
+                color = skin.foreground,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+    }
+
+    Spacer(modifier = Modifier.height(4.dp))
+
+    // Row 2: Evenly spaced core player actions
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -6100,7 +6481,7 @@ private fun ColumnScope.FullScreenPlayerTransportSection(
         IconButton(onClick = vm::toggleVideoMode) {
             Icon(
                 imageVector = Icons.Outlined.VideoLibrary,
-                contentDescription = "Video Mode",
+                contentDescription = "Live Art",
                 tint = if (state.videoMode) playerAccent else skin.foreground.copy(0.6f)
             )
         }
@@ -6515,6 +6896,136 @@ private fun PersonalizedHomeScreen(vm: MainViewModel) {
                 )
             }
         }
+        item(key = "home_upscale_progress_banner") {
+            val homeUpscale by vm.songUpscaleState.collectAsState()
+            (homeUpscale as? MainViewModel.SongUpscaleState.Upscaling)?.let { up ->
+                val upFrac = (up.percent.coerceIn(0, 100)) / 100f
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 4.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(primaryPanelColor(skin).copy(alpha = 0.85f))
+                        .border(1.dp, accent.copy(alpha = 0.3f), RoundedCornerShape(14.dp))
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Upscaling ${up.title} \u00B7 ${up.percent}%",
+                            color = skin.foreground,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = if (up.estimatedRemainingSeconds > 0) "~${up.estimatedRemainingSeconds}s remaining" else "Processing...",
+                                color = accent,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(Color(0xFFFF5252).copy(alpha = 0.22f))
+                                    .border(1.dp, Color(0xFFFF8A80).copy(alpha = 0.45f), RoundedCornerShape(999.dp))
+                                    .clickable { vm.cancelSongUpscale() }
+                                    .padding(horizontal = 8.dp, vertical = 2.dp)
+                            ) {
+                                Text("Cancel", color = Color(0xFFFF8A80), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                    LinearProgressIndicator(
+                        progress = { upFrac },
+                        modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(999.dp)),
+                        color = accent,
+                        trackColor = skin.foreground.copy(alpha = 0.14f)
+                    )
+                }
+            }
+            val homePlaylistUpscale by vm.playlistUpscaleState.collectAsState()
+            (homePlaylistUpscale as? MainViewModel.PlaylistUpscaleState.Upscaling)?.let { plUp ->
+                val plFrac = (plUp.percent.coerceIn(0, 100)) / 100f
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 4.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(primaryPanelColor(skin).copy(alpha = 0.85f))
+                        .border(1.dp, accent.copy(alpha = 0.3f), RoundedCornerShape(14.dp))
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Auto Preload (${plUp.currentIndex}/${plUp.totalCount}) \u00B7 ${plUp.currentTitle} \u00B7 ${plUp.percent}%",
+                            color = skin.foreground,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = if (plUp.estimatedRemainingSeconds > 0) "~${plUp.estimatedRemainingSeconds}s remaining" else "Processing...",
+                                color = accent,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(Color(0xFFFF5252).copy(alpha = 0.22f))
+                                    .border(1.dp, Color(0xFFFF8A80).copy(alpha = 0.45f), RoundedCornerShape(999.dp))
+                                    .clickable { vm.cancelPlaylistUpscale() }
+                                    .padding(horizontal = 8.dp, vertical = 2.dp)
+                            ) {
+                                Text("Cancel", color = Color(0xFFFF8A80), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                    LinearProgressIndicator(
+                        progress = { plFrac },
+                        modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(999.dp)),
+                        color = accent,
+                        trackColor = skin.foreground.copy(alpha = 0.14f)
+                    )
+                }
+            }
+        }
+        item(key = "home_discovery_options_top") {
+            HomeSectionHeading("Quick actions", "Your discovery tools, one tap away", accent)
+            DiscoveryOptionsStrip(
+                skin = skin,
+                accent = accent,
+                onPlaylistRadio = vm::startPlaylistRadio,
+                onRediscover = { state.rediscoverPicks.firstOrNull()?.let { vm.playRediscoverPick(it.id) } },
+                onTasteMerge = vm::startTasteMerge,
+                onMusicCircle = vm::startMusicCircle,
+                onJam = vm::startLocalJam
+            )
+        }
         // 1. Quick Picks (2x4 Compact Frosted Grid)
         if (state.isSearching && state.homeShelves.isEmpty() && sections.quickPicks8.isEmpty()) {
             item(key = "home_loading_banner") {
@@ -6690,18 +7201,6 @@ private fun PersonalizedHomeScreen(vm: MainViewModel) {
             item(key = "home_pending_drive_recap_${recap.id}") {
                 DriveRecapHomeCard(recap, skin, vm::savePendingDriveRecapAsPlaylist)
             }
-        }
-        item(key = "home_discovery_options_top") {
-            HomeSectionHeading("Quick actions", "Your discovery tools, one tap away", accent)
-            DiscoveryOptionsStrip(
-                skin = skin,
-                accent = accent,
-                onPlaylistRadio = vm::startPlaylistRadio,
-                onRediscover = { state.rediscoverPicks.firstOrNull()?.let { vm.playRediscoverPick(it.id) } },
-                onTasteMerge = vm::startTasteMerge,
-                onMusicCircle = vm::startMusicCircle,
-                onJam = vm::startLocalJam
-            )
         }
         item(key = "home_mood_trip_compact") {
             val moodLabel = state.moodSuggestion?.mood
@@ -8479,6 +8978,19 @@ private fun SpotifyPlaylistDetailScreen(vm: MainViewModel) {
                                 Icon(Icons.Default.QueueMusic, contentDescription = null, tint = skin.foreground)
                                 Text("Add to queue", color = skin.foreground, fontWeight = FontWeight.SemiBold)
                             }
+                        }
+                        FilledTonalButton(
+                            onClick = {
+                                vm.upscalePlaylistForAndroidAuto(
+                                    playlist.name,
+                                    playlistTracks.map { it.toSongItemClean() }
+                                )
+                            },
+                            enabled = playlistTracks.isNotEmpty()
+                        ) {
+                            Icon(Icons.Default.GraphicEq, contentDescription = null, tint = accent)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Preload 24-bit FLAC", color = skin.foreground, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -12487,6 +12999,139 @@ private fun PlaylistDetailScreen(vm: MainViewModel) {
                     }
                 }
             }
+            item(key = "playlist_detail_upscale_auto_${playlist.id}") {
+                val plUpscaleState by vm.playlistUpscaleState.collectAsState()
+                val activePlUp = plUpscaleState as? MainViewModel.PlaylistUpscaleState.Upscaling
+                var showBatchInstallDialog by remember { mutableStateOf(false) }
+                val remainingCount = remember(playableTracks, activePlUp) {
+                    playableTracks.count { !vm.isSongAlreadyUpscaledFlac(it) }
+                }
+                if (activePlUp != null && activePlUp.playlistName == playlist.name) {
+                    val plFrac = (activePlUp.percent.coerceIn(0, 100)) / 100f
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 4.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color(0xFF0D1626))
+                            .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Preloading FLAC (${activePlUp.currentIndex}/${activePlUp.totalCount}) \u00B7 ${activePlUp.currentTitle}",
+                                color = Color(0xFFF1F5FA),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = if (activePlUp.estimatedRemainingSeconds > 0) "~${activePlUp.estimatedRemainingSeconds}s" else "${activePlUp.percent}%",
+                                    color = accent,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(Color(0xFFFF5252).copy(alpha = 0.22f))
+                                        .border(1.dp, Color(0xFFFF8A80).copy(alpha = 0.45f), RoundedCornerShape(999.dp))
+                                        .clickable { vm.cancelPlaylistUpscale() }
+                                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                                ) {
+                                    Text("Cancel", color = Color(0xFFFF8A80), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                        LinearProgressIndicator(
+                            progress = { plFrac },
+                            modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(999.dp)),
+                            color = accent,
+                            trackColor = Color.White.copy(alpha = 0.12f)
+                        )
+                    }
+                } else {
+                    FilledTonalButton(
+                        onClick = {
+                            if (vm.isUpscalerModuleInitialized()) {
+                                vm.upscalePlaylistForAndroidAuto(playlist.name, playableTracks)
+                            } else {
+                                showBatchInstallDialog = true
+                            }
+                        },
+                        enabled = actionsEnabled && activePlUp == null,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 2.dp),
+                        shape = RoundedCornerShape(16.dp)
+                    ) {
+                        Icon(Icons.Default.GraphicEq, contentDescription = null, tint = accent)
+                        Spacer(Modifier.width(7.dp))
+                        Text(
+                            if (remainingCount == 0 && playableTracks.isNotEmpty()) {
+                                "Android Auto Ready \u00B7 All 24-bit FLAC"
+                            } else {
+                                "Upscale Playlist for Android Auto ($remainingCount left)"
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                if (showBatchInstallDialog) {
+                    AlertDialog(
+                        onDismissRequest = { showBatchInstallDialog = false },
+                        containerColor = Color(0xFF0D1626),
+                        shape = RoundedCornerShape(24.dp),
+                        title = {
+                            Text(
+                                "Enable 24-bit/96kHz Upscaler?",
+                                color = Color(0xFFF1F5FA),
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 17.sp
+                            )
+                        },
+                        text = {
+                            Text(
+                                "This will initialize KILO's local C++20 FatLlama 24-bit/96kHz upscaler and preload ${remainingCount} track(s) as offline 24-bit FLAC for instant playback on Android Auto.",
+                                color = Color(0xFF8E9FB5),
+                                fontSize = 13.sp,
+                                lineHeight = 19.sp
+                            )
+                        },
+                        confirmButton = {
+                            Button(
+                                onClick = {
+                                    showBatchInstallDialog = false
+                                    vm.upscalePlaylistForAndroidAuto(playlist.name, playableTracks)
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = accent,
+                                    contentColor = Color(0xFF080E18)
+                                ),
+                                shape = RoundedCornerShape(14.dp)
+                            ) {
+                                Text("Install & Preload", fontWeight = FontWeight.Bold)
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { showBatchInstallDialog = false }) {
+                                Text("Cancel", color = Color(0xFF8E9FB5))
+                            }
+                        }
+                    )
+                }
+            }
             if (playlist.source == "youtube_music") {
                 item(key = "playlist_detail_save_${playlist.id}") {
                     FilledTonalButton(
@@ -14069,264 +14714,382 @@ private fun musicRegionOptions(): List<Pair<String, String>> =
 @Composable
 fun BitChordSetupWizard(vm: MainViewModel) {
     val state by vm.state.collectAsState()
-    val context = LocalContext.current
+    val accent = Color(0xFF8FB9E0)
+    val accentBright = Color(0xFFCBE2F8)
+    val upscalerOn by com.example.kilo.domain.audio.AudioUpscalerManager.upscalerEnabled.collectAsState()
+    val stepTitles = listOf("Welcome", "Sources", "Sound & Taste", "Ready")
 
-    Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFF0A0B10)) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color(0xFF080E18), Color(0xFF0D1626), Color(0xFF080E18))
+                )
+            )
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(24.dp),
+                .padding(horizontal = 20.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    BitchordWaveLogo(modifier = Modifier.size(28.dp))
-                    Text("KILO QUICK START", color = Color.White, fontWeight = FontWeight.Black, letterSpacing = 1.5.sp)
-                }
-                Text(
-                    "Step " + (state.setupStep + 1) + " of 4",
-                    color = state.activeSkin.highlight,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-
-            Box(
-                modifier = Modifier.weight(1f).fillMaxWidth().padding(vertical = 20.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                when (state.setupStep) {
-                    0 -> WizardStepContent(
-                        "Welcome to KILO",
-                        "Start listening in a few quick steps. You can personalize KILO later in Settings."
-                    ) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            BitchordWaveLogo(modifier = Modifier.size(76.dp))
+            // Top bar + segmented step progress
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        BitchordWaveLogo(modifier = Modifier.size(28.dp))
+                        Column {
                             Text(
-                                "Moods, themes, audio preferences, downloads and other setup are optional.",
-                                color = Color.White.copy(alpha = 0.72f),
-                                textAlign = TextAlign.Center
+                                text = "KILO",
+                                color = Color(0xFFF1F5FA),
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = 1.4.sp
+                            )
+                            Text(
+                                text = stepTitles.getOrElse(state.setupStep.coerceIn(0, 3)) { "Setup" },
+                                color = accent,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
                             )
                         }
                     }
+                    if (state.setupStep < 3) {
+                        TextButton(onClick = { vm.completeSetupStep(4) }) {
+                            Text("Skip", color = Color(0xFF8E9FB5), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    } else {
+                        Text(
+                            text = "4 / 4",
+                            color = accentBright,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
 
-                    1 -> WizardStepContent(
-                        "Choose your music source",
-                        "Select how KILO should access music. You can change this anytime in Settings -> Sources."
-                    ) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                // Segmented 4-step progress bar
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    for (step in 0..3) {
+                        val active = step <= state.setupStep
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(4.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(if (active) accentBright else Color(0x26B9D7F4))
+                        )
+                    }
+                }
+            }
+
+            // Animated Step Body
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(vertical = 16.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                AnimatedContent(
+                    targetState = state.setupStep,
+                    transitionSpec = {
+                        (fadeIn(tween(220)) + slideInHorizontally { it / 6 }) togetherWith
+                            (fadeOut(tween(160)) + slideOutHorizontally { -it / 6 })
+                    },
+                    label = "kiloSetupStep"
+                ) { step ->
+                    when (step) {
+                        0 -> Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState()),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(16.dp)
                         ) {
-                            // Source Mode Selection Cards
+                            Box(
+                                modifier = Modifier
+                                    .size(84.dp)
+                                    .clip(RoundedCornerShape(24.dp))
+                                    .background(Color(0x148FB9E0))
+                                    .border(1.dp, Color(0x38CBE2F8), RoundedCornerShape(24.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                BitchordWaveLogo(modifier = Modifier.size(52.dp))
+                            }
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "Music, mastered in real time.",
+                                    color = Color(0xFFF1F5FA),
+                                    fontSize = 24.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    textAlign = TextAlign.Center
+                                )
+                                Text(
+                                    text = "Spotify & YouTube Music hybrid playback, 24-bit/96kHz C++ upscaling, and Android Auto in one clean app.",
+                                    color = Color(0xFF8E9FB5),
+                                    fontSize = 13.sp,
+                                    textAlign = TextAlign.Center,
+                                    lineHeight = 19.sp
+                                )
+                            }
                             Column(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                // Spotify Only
-                                SourceModeCard(
-                                    title = "Spotify Only",
-                                    subtitle = "Native Spotify browsing (Daily Mix, Discover Weekly, Albums, Playlists) with hybrid playback via YouTube Music/FLAC",
-                                    icon = Icons.Default.MusicNote,
-                                    accent = SpotifyColors.GREEN,
-                                    isSelected = state.sourceMode == "spotify_only",
-                                    skin = state.activeSkin,
-                                    onClick = { vm.setSourceMode("spotify_only") }
-                                )
-                                // YouTube Music Only
-                                SourceModeCard(
-                                    title = "YouTube Music Only",
-                                    subtitle = "Full YouTube Music catalog, your library, mixes, and official playlists",
-                                    icon = Icons.Default.PlayCircle,
-                                    accent = Color(0xFFFF0000),
-                                    isSelected = state.sourceMode == "youtube_only",
-                                    skin = state.activeSkin,
-                                    onClick = { vm.setSourceMode("youtube_only") }
-                                )
-                                // Hybrid (Both)
-                                SourceModeCard(
-                                    title = "Hybrid (Both)",
-                                    subtitle = "Best of both worlds - Spotify catalog browsing + YouTube Music playback, with FLAC sources",
-                                    icon = Icons.Default.AutoAwesome,
-                                    accent = state.activeSkin.highlight,
-                                    isSelected = state.sourceMode == "both",
-                                    skin = state.activeSkin,
-                                    onClick = { vm.setSourceMode("both") }
-                                )
+                                SetupHighlightCard("01 · HYBRID LIBRARY", "Import Spotify playlists & Liked Songs, or stream YouTube Music, JioSaavn 320k & Local FLAC.", accent)
+                                SetupHighlightCard("02 · FATLLAMA 24-BIT ENGINE", "Real-time C++20 spectral precision upscaling with automatic Bit-Perfect FLAC passthrough.", accent)
+                                SetupHighlightCard("03 · SING & ANDROID AUTO", "On-device AI vocal removal, synced lyrics translation, and full car head-unit support.", accent)
                             }
-                            // Account connection buttons
-                            if (state.sourceMode == "spotify_only" || state.sourceMode == "both") {
-                                if (state.spotifyLoggedIn) {
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .background(SpotifyColors.GREEN.copy(alpha = 0.15f))
-                                            .border(1.dp, SpotifyColors.GREEN.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
-                                            .padding(14.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Text("\u2713 Spotify connected", color = SpotifyColors.GREEN, fontWeight = FontWeight.Bold)
-                                        Text("Your catalog is ready for hybrid playback", color = Color.White.copy(alpha = 0.72f), fontSize = 12.sp)
-                                    }
-                                } else {
-                                    OutlinedButton(
-                                        onClick = { vm.openSpotifyLogin() },
-                                        modifier = Modifier.fillMaxWidth(),
-                                        colors = ButtonDefaults.outlinedButtonColors(
-                                            containerColor = SpotifyColors.GREEN.copy(alpha = 0.1f),
-                                            contentColor = SpotifyColors.GREEN
-                                        ),
-                                        shape = RoundedCornerShape(14.dp)
-                                    ) {
-                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                                            Icon(Icons.Default.Login, contentDescription = null, tint = SpotifyColors.GREEN, modifier = Modifier.size(18.dp))
-                                            Spacer(Modifier.width(8.dp))
-                                            Text("Connect Spotify", color = SpotifyColors.GREEN, fontWeight = FontWeight.Bold)
-                                        }
-                                    }
-                                }
-                            }
-                            if (state.sourceMode == "youtube_only" || state.sourceMode == "both") {
-                                if (state.isLoggedIn) {
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .background(Color(0xFFFF0000).copy(alpha = 0.15f))
-                                            .border(1.dp, Color(0xFFFF0000).copy(alpha = 0.5f), RoundedCornerShape(14.dp))
-                                            .padding(14.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Text("\u2713 YouTube Music connected", color = Color(0xFFFF0000), fontWeight = FontWeight.Bold)
-                                        Text("Your library and mixes are available", color = Color.White.copy(alpha = 0.72f), fontSize = 12.sp)
-                                    }
-                                } else {
-                                    OutlinedButton(
-                                        onClick = vm::openWebLogin,
-                                        modifier = Modifier.fillMaxWidth(),
-                                        colors = ButtonDefaults.outlinedButtonColors(
-                                            containerColor = Color(0xFFFF0000).copy(alpha = 0.1f),
-                                            contentColor = Color(0xFFFF0000)
-                                        ),
-                                        shape = RoundedCornerShape(14.dp)
-                                    ) {
-                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                                            Icon(Icons.Default.Login, contentDescription = null, tint = Color(0xFFFF0000), modifier = Modifier.size(18.dp))
-                                            Spacer(Modifier.width(8.dp))
-                                            Text("Connect YouTube Music", color = Color(0xFFFF0000), fontWeight = FontWeight.Bold)
-                                        }
-                                    }
-                                }
-                            }
-                            Text(
-                                "Public music is always available without signing in.",
-                                color = Color.White.copy(alpha = 0.55f),
-                                fontSize = 11.sp,
-                                textAlign = TextAlign.Center
-                            )
                         }
-                    }
 
-                    2 -> WizardStepContent(
-                        "Make KILO yours",
-                        "Pick a few genres and moods for a more personal Home feed. This is optional, and you can change it later in You → Personalisation."
-                    ) {
-                        val profile = state.listenerProfile
-                        Column(
-                            Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            Text("Genres", color = Color.White, fontWeight = FontWeight.Bold)
-                            ProfileChoiceGrid(
-                                PERSONALIZATION_GENRES,
-                                profile.favoriteGenres,
-                                state.activeSkin.highlight,
-                                vm::toggleProfileGenre,
-                                minimumRequired = 0
-                            )
-                            Text("Moods", color = Color.White, fontWeight = FontWeight.Bold)
-                            ProfileChoiceGrid(
-                                PERSONALIZATION_MOODS,
-                                profile.favoriteMoods,
-                                state.activeSkin.highlight,
-                                vm::toggleProfileMood,
-                                minimumRequired = 0
-                            )
-                        }
-                    }
-
-                    else -> WizardStepContent(
-                        "You're ready to listen",
-                        "Your setup is ready. Sign-in and personalization remain optional, and you can update them any time in You."
-                    ) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
+                        1 -> Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState()),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Text("\u2022 No account is required to browse music.", color = Color.White.copy(alpha = 0.82f))
-                            Text("\u2022 Sign-in, downloads and device music access can be set up when you use them.", color = Color.White.copy(alpha = 0.82f))
-                            Text("\u2022 Moods, genres, themes and audio preferences are available in Settings -> Personalization.", color = Color.White.copy(alpha = 0.82f))
+                            Text("Choose your sources", color = Color(0xFFF1F5FA), fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+                            Text("Pick how KILO discovers and plays tracks. You can switch anytime in Settings.", color = Color(0xFF8E9FB5), fontSize = 13.sp)
+
+                            SourceModeCard(
+                                title = "Hybrid (Recommended)",
+                                subtitle = "Spotify catalog + YouTube Music, JioSaavn 320k & FLAC sources",
+                                icon = Icons.Default.AutoAwesome,
+                                accent = accentBright,
+                                isSelected = state.sourceMode == "both",
+                                skin = state.activeSkin,
+                                onClick = { vm.setSourceMode("both") }
+                            )
+                            SourceModeCard(
+                                title = "Spotify Catalog",
+                                subtitle = "Browse Spotify playlists & mixes with automatic hybrid playback",
+                                icon = Icons.Default.MusicNote,
+                                accent = SpotifyColors.GREEN,
+                                isSelected = state.sourceMode == "spotify_only",
+                                skin = state.activeSkin,
+                                onClick = { vm.setSourceMode("spotify_only") }
+                            )
+                            SourceModeCard(
+                                title = "YouTube Music",
+                                subtitle = "Full YTM catalog, personal mixes, and video mode",
+                                icon = Icons.Default.PlayCircle,
+                                accent = Color(0xFFFF6B6B),
+                                isSelected = state.sourceMode == "youtube_only",
+                                skin = state.activeSkin,
+                                onClick = { vm.setSourceMode("youtube_only") }
+                            )
+
+                            if (state.sourceMode == "spotify_only" || state.sourceMode == "both") {
+                                SetupAccountConnectCard(
+                                    label = if (state.spotifyLoggedIn) "Spotify Connected" else "Connect Spotify Account",
+                                    connected = state.spotifyLoggedIn,
+                                    accent = SpotifyColors.GREEN,
+                                    onClick = { if (!state.spotifyLoggedIn) vm.openSpotifyLogin() }
+                                )
+                            }
+                            if (state.sourceMode == "youtube_only" || state.sourceMode == "both") {
+                                SetupAccountConnectCard(
+                                    label = if (state.isLoggedIn) "YouTube Music Connected" else "Connect YouTube Music",
+                                    connected = state.isLoggedIn,
+                                    accent = Color(0xFFFF6B6B),
+                                    onClick = { if (!state.isLoggedIn) vm.openWebLogin() }
+                                )
+                            }
+                        }
+
+                        2 -> {
+                            val profile = state.listenerProfile
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                Text("Sound & Taste", color = Color(0xFFF1F5FA), fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+                                Text("Tune your audio engine and pick favorite genres or moods.", color = Color(0xFF8E9FB5), fontSize = 13.sp)
+
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(Color(0x128FB9E0))
+                                        .border(1.dp, Color(0x24B9D7F4), RoundedCornerShape(14.dp))
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                        Text("FatLlama 24-bit/96kHz Upscaler", color = Color(0xFFF1F5FA), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                        Text("Real-time C++ precision enhancement for all lossy streams", color = Color(0xFF8E9FB5), fontSize = 11.sp)
+                                    }
+                                    Switch(
+                                        checked = upscalerOn,
+                                        onCheckedChange = { com.example.kilo.domain.audio.AudioUpscalerManager.setUpscalerEnabled(it) },
+                                        colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFF080E18), checkedTrackColor = accentBright)
+                                    )
+                                }
+
+                                Text("Genres", color = Color(0xFFF1F5FA), fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                ProfileChoiceGrid(
+                                    PERSONALIZATION_GENRES,
+                                    profile.favoriteGenres,
+                                    accentBright,
+                                    vm::toggleProfileGenre,
+                                    minimumRequired = 0
+                                )
+                                Text("Moods", color = Color(0xFFF1F5FA), fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                ProfileChoiceGrid(
+                                    PERSONALIZATION_MOODS,
+                                    profile.favoriteMoods,
+                                    accentBright,
+                                    vm::toggleProfileMood,
+                                    minimumRequired = 0
+                                )
+                            }
+                        }
+
+                        else -> Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            Text("All set.", color = Color(0xFFF1F5FA), fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
+                            Text("Your KILO studio is configured and ready to play.", color = Color(0xFF8E9FB5), fontSize = 14.sp)
+
+                            SetupHighlightCard(
+                                kicker = "ACTIVE SOURCE MODE",
+                                body = when (state.sourceMode) {
+                                    "spotify_only" -> "Spotify Catalog + Hybrid Playback"
+                                    "youtube_only" -> "YouTube Music + Local FLAC"
+                                    else -> "Hybrid (Spotify + YouTube Music + JioSaavn 320k + FLAC)"
+                                },
+                                accent = accentBright
+                            )
+                            SetupHighlightCard(
+                                kicker = "AUDIO PIPELINE",
+                                body = if (upscalerOn) "FatLlama 24-bit/96kHz C++ Upscaler + Bit-Perfect FLAC Passthrough" else "Direct PCM + Bit-Perfect FLAC Passthrough",
+                                accent = accentBright
+                            )
+                            SetupHighlightCard(
+                                kicker = "PERSONALIZATION",
+                                body = "${state.listenerProfile.favoriteGenres.size} genres · ${state.listenerProfile.favoriteMoods.size} moods selected (editable anytime in You)",
+                                accent = accentBright
+                            )
                         }
                     }
                 }
             }
 
+            // Bottom Navigation Buttons
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 if (state.setupStep == 0) {
                     Button(
-                        onClick = { vm.completeSetupStep(4) },
-                        modifier = Modifier.weight(1.2f),
-                        colors = ButtonDefaults.buttonColors(containerColor = state.activeSkin.highlight)
+                        onClick = { vm.completeSetupStep(1) },
+                        modifier = Modifier.weight(1.25f).height(50.dp),
+                        shape = RoundedCornerShape(999.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = accentBright, contentColor = Color(0xFF080E18))
                     ) {
-                        Text("Start listening", color = Color.Black, fontWeight = FontWeight.ExtraBold)
+                        Text("Get Started", fontWeight = FontWeight.ExtraBold, maxLines = 1, softWrap = false)
                     }
                     OutlinedButton(
-                        onClick = { vm.completeSetupStep(1) },
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
+                        onClick = { vm.completeSetupStep(4) },
+                        modifier = Modifier.weight(1f).height(50.dp),
+                        shape = RoundedCornerShape(999.dp),
+                        border = BorderStroke(1.dp, Color(0x38B9D7F4)),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFF1F5FA))
                     ) {
-                        Text("More options", fontWeight = FontWeight.Bold)
+                        Text("Quick Start", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                     }
                 } else {
                     OutlinedButton(
                         onClick = { vm.completeSetupStep(state.setupStep - 1) },
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
+                        modifier = Modifier.weight(1f).height(50.dp),
+                        shape = RoundedCornerShape(999.dp),
+                        border = BorderStroke(1.dp, Color(0x38B9D7F4)),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFF1F5FA))
                     ) {
-                        Text("Back", fontWeight = FontWeight.Bold)
+                        Text("Back", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                     }
-
                     Button(
                         onClick = { vm.completeSetupStep(state.setupStep + 1) },
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColors(containerColor = state.activeSkin.highlight)
+                        modifier = Modifier.weight(1.3f).height(50.dp),
+                        shape = RoundedCornerShape(999.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = accentBright, contentColor = Color(0xFF080E18))
                     ) {
                         Text(
-                            when {
-                                state.setupStep >= 3 -> "Start listening"
-                                state.setupStep == 1 && !state.isLoggedIn -> "Continue without sign-in"
-                                state.setupStep == 2 -> "Continue"
-                                else -> "Continue"
-                            },
-                            color = Color.Black,
-                            fontWeight = FontWeight.ExtraBold
+                            text = if (state.setupStep >= 3) "Enter KILO" else "Continue",
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SetupHighlightCard(kicker: String, body: String, accent: Color) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color(0x108FB9E0))
+            .border(1.dp, Color(0x22B9D7F4), RoundedCornerShape(16.dp))
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(kicker, color = accent, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.1.sp)
+        Text(body, color = Color(0xFFE2E8F0), fontSize = 13.sp, lineHeight = 18.sp)
+    }
+}
+
+@Composable
+private fun SetupAccountConnectCard(
+    label: String,
+    connected: Boolean,
+    accent: Color,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (connected) accent.copy(alpha = 0.16f) else Color(0x108FB9E0))
+            .border(1.dp, if (connected) accent.copy(alpha = 0.6f) else Color(0x28B9D7F4), RoundedCornerShape(14.dp))
+            .clickable(enabled = !connected, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(
+                imageVector = if (connected) Icons.Default.CheckCircle else Icons.Default.Login,
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.size(18.dp)
+            )
+            Text(label, color = if (connected) accent else Color(0xFFF1F5FA), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        }
+        if (!connected) {
+            Text("Connect", color = accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         }
     }
 }

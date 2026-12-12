@@ -44,6 +44,7 @@ class AudioStreamDecoder(
     private var outputDone = false
     private var pending = FloatArray(PIECE_FRAMES * 4)
     private var pendingFrames = 0
+    private var shortScratch = ShortArray(8192)
 
     init {
         extractor.setDataSource(context, uri, null)
@@ -167,9 +168,14 @@ class AudioStreamDecoder(
         }
         var at = pendingFrames * 2
         if (!isFloatPcm && channels == 2) {
-            val shortBuf = buf.asShortBuffer()
-            for (i in 0 until frames * 2) {
-                pending[at + i] = shortBuf.get() / 32768f
+            val count = frames * 2
+            if (shortScratch.size < count) {
+                shortScratch = ShortArray(count)
+            }
+            buf.asShortBuffer().get(shortScratch, 0, count)
+            val invScale = 1f / 32768f
+            for (i in 0 until count) {
+                pending[at + i] = shortScratch[i] * invScale
             }
         } else {
             for (f in 0 until frames) {

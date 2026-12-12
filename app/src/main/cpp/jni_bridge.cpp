@@ -1,14 +1,21 @@
 #include <jni.h>
 #include "native_mixer.h"
+#include "fat_llama_upscaler.h"
+#include "dsp_suite.h"
+#include "flac_codec.h"
 #include <android/log.h>
+#include <vector>
 
 #define LOG_TAG "KiloJNI"
 #define LOGD(...) __android_log_print(ANDROID_LOG_DEBUG, LOG_TAG, __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
 
-// Global mixer instance
+// Global mixer & DSP instances
 static NativeMixer* gMixer = nullptr;
 static std::mutex gMixerMutex;
+static FatLlamaUpscaler gUpscaler;
+static DspSuiteProcessor gDspSuite;
+static std::mutex gDspMutex;
 
 // Deck IDs matching Kotlin enum
 enum JniDeckId { JNI_DECK_A = 0, JNI_DECK_B = 1 };
@@ -135,6 +142,192 @@ Java_com_example_kilo_playback_NativeAudioEngine_nativeSetVocalLevel(JNIEnv* env
         return;
     }
     gMixer->setVocalLevel(level);
+}
+
+JNIEXPORT void JNICALL
+Java_com_example_kilo_playback_NativeAudioEngine_nativeConfigureUpscaler(
+        JNIEnv* env, jclass clazz, jint sourceRate, jboolean bitPerfectPassthrough, jboolean enabled) {
+    std::lock_guard<std::mutex> lock(gDspMutex);
+    gUpscaler.configure(sourceRate, bitPerfectPassthrough == JNI_TRUE, enabled == JNI_TRUE);
+    gDspSuite.configure(sourceRate > 0 ? sourceRate : 48000);
+}
+
+JNIEXPORT void JNICALL
+Java_com_example_kilo_playback_NativeAudioEngine_nativeProcessDspBlock(
+        JNIEnv* env, jclass clazz, jfloatArray stereoInterleaved, jint numFrames) {
+    if (!stereoInterleaved || numFrames <= 0) return;
+    std::lock_guard<std::mutex> lock(gDspMutex);
+    void* ptr = env->GetPrimitiveArrayCritical(stereoInterleaved, nullptr);
+    if (!ptr) return;
+    float* samples = static_cast<float*>(ptr);
+    gUpscaler.processInPlace(samples, numFrames);
+    gDspSuite.processInPlace(samples, numFrames);
+    env->ReleasePrimitiveArrayCritical(stereoInterleaved, ptr, 0);
+}
+
+JNIEXPORT void JNICALL
+Java_com_example_kilo_playback_NativeAudioEngine_nativeSetAudioLabEqBand(
+        JNIEnv* env, jclass clazz, jint band, jfloat gainDb) {
+    std::lock_guard<std::mutex> lock(gDspMutex);
+    gDspSuite.setEqBandDb(band, gainDb);
+}
+
+JNIEXPORT void JNICALL
+Java_com_example_kilo_playback_NativeAudioEngine_nativeSetAudioLabReverb(
+        JNIEnv* env, jclass clazz, jfloat mix) {
+    std::lock_guard<std::mutex> lock(gDspMutex);
+    gDspSuite.setReverbMix(mix);
+}
+
+JNIEXPORT void JNICALL
+Java_com_example_kilo_playback_NativeAudioEngine_nativeSetAudioLabVibe(
+        JNIEnv* env, jclass clazz, jint presetId) {
+    std::lock_guard<std::mutex> lock(gDspMutex);
+    gDspSuite.setVibePreset(presetId);
+}
+
+JNIEXPORT void JNICALL
+Java_com_example_kilo_playback_NativeAudioEngine_nativeSetHighwayBoostDb(
+        JNIEnv* env, jclass clazz, jfloat boostDb) {
+    std::lock_guard<std::mutex> lock(gDspMutex);
+    gDspSuite.setHighwayBoostDb(boostDb);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_example_kilo_playback_NativeAudioEngine_nativeExportUpscaledFlac(
+        JNIEnv* env, jclass clazz,
+        jstring outPath, jfloatArray stereo48k, jint numFrames,
+        jstring title, jstring artist, jstring album, jstring isrc,
+        jbyteArray coverArt) {
+    if (!outPath || !stereo48k || numFrames <= 0) return JNI_FALSE;
+    auto toStr = [&](jstring js) -> std::string {
+        if (!js) return "";
+        const char* chars = env->GetStringUTFChars(js, nullptr);
+        std::string s = chars ? chars : "";
+        if (chars) env->ReleaseStringUTFChars(js, chars);
+        return s;
+    };
+    const std::string pathStr = toStr(outPath);
+    const std::string titleStr = toStr(title);
+    const std::string artistStr = toStr(artist);
+    const std::string albumStr = toStr(album);
+    const std::string isrcStr = toStr(isrc);
+
+    jfloat* inPtr = env->GetFloatArrayElements(stereo48k, nullptr);
+    if (!inPtr) return JNI_FALSE;
+    std::vector<float> upscaled96k(static_cast<size_t>(numFrames) * 2 * 2);
+    FatLlamaUpscaler offlineUpscaler;
+    offlineUpscaler.configure(48000, false, true);
+    offlineUpscaler.upscaleBuffer2x(inPtr, numFrames, upscaled96k.data());
+    env->ReleaseFloatArrayElements(stereo48k, inPtr, JNI_ABORT);
+
+    const jsize rawArtLen = coverArt ? env->GetArrayLength(coverArt) : 0;
+    const bool embedArt = coverArt != nullptr && rawArtLen > 0 && rawArtLen <= 1048576;
+    jbyte* artPtr = embedArt ? env->GetByteArrayElements(coverArt, nullptr) : nullptr;
+    const jsize artLen = embedArt ? rawArtLen : 0;
+
+    const bool ok = kilo_flac::writeFlac24Bit96kHz(
+        pathStr,
+        upscaled96k.data(),
+        numFrames * 2,
+        titleStr,
+        artistStr,
+        albumStr,
+        isrcStr,
+        reinterpret_cast<const uint8_t*>(artPtr),
+        static_cast<int32_t>(artLen)
+    );
+    if (artPtr) env->ReleaseByteArrayElements(coverArt, artPtr, JNI_ABORT);
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+namespace {
+struct FlacStreamSession {
+    FatLlamaUpscaler upscaler;
+    kilo_flac::StreamingFlacWriter writer;
+    std::vector<float> scratch2x;
+};
+} // namespace
+
+JNIEXPORT jlong JNICALL
+Java_com_example_kilo_playback_NativeAudioEngine_nativeBeginUpscaledFlac(
+        JNIEnv* env, jclass clazz,
+        jstring outPath, jint sourceSampleRate,
+        jstring title, jstring artist, jstring album, jstring isrc,
+        jbyteArray coverArt) {
+    if (!outPath) return 0L;
+    auto toStr = [&](jstring js) -> std::string {
+        if (!js) return "";
+        const char* chars = env->GetStringUTFChars(js, nullptr);
+        std::string s = chars ? chars : "";
+        if (chars) env->ReleaseStringUTFChars(js, chars);
+        return s;
+    };
+    const std::string pathStr = toStr(outPath);
+    const std::string titleStr = toStr(title);
+    const std::string artistStr = toStr(artist);
+    const std::string albumStr = toStr(album);
+    const std::string isrcStr = toStr(isrc);
+
+    const jsize rawArtLen = coverArt ? env->GetArrayLength(coverArt) : 0;
+    const bool embedArt = coverArt != nullptr && rawArtLen > 0 && rawArtLen <= 1048576;
+    jbyte* artPtr = embedArt ? env->GetByteArrayElements(coverArt, nullptr) : nullptr;
+    const jsize artLen = embedArt ? rawArtLen : 0;
+
+    auto* session = new (std::nothrow) FlacStreamSession();
+    if (!session) {
+        if (artPtr) env->ReleaseByteArrayElements(coverArt, artPtr, JNI_ABORT);
+        return 0L;
+    }
+    const int32_t srIn = (sourceSampleRate > 0) ? sourceSampleRate : 48000;
+    const int32_t srOut = (srIn == 44100) ? 88200 : 96000;
+    session->upscaler.configure(srIn, false, true);
+    const bool opened = session->writer.open(
+        pathStr, srOut, titleStr, artistStr, albumStr, isrcStr,
+        reinterpret_cast<const uint8_t*>(artPtr), static_cast<int32_t>(artLen)
+    );
+    if (artPtr) env->ReleaseByteArrayElements(coverArt, artPtr, JNI_ABORT);
+    if (!opened) {
+        delete session;
+        return 0L;
+    }
+    return reinterpret_cast<jlong>(session);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_example_kilo_playback_NativeAudioEngine_nativeWriteUpscaledFlacChunk(
+        JNIEnv* env, jclass clazz,
+        jlong handle, jfloatArray stereoPcm, jint numFrames) {
+    auto* session = reinterpret_cast<FlacStreamSession*>(handle);
+    if (!session || !stereoPcm || numFrames <= 0) return JNI_FALSE;
+    jfloat* inPtr = env->GetFloatArrayElements(stereoPcm, nullptr);
+    if (!inPtr) return JNI_FALSE;
+    const size_t outFloats = static_cast<size_t>(numFrames) * 4;
+    if (session->scratch2x.size() < outFloats) {
+        session->scratch2x.resize(outFloats);
+    }
+    session->upscaler.upscaleBuffer2x(inPtr, numFrames, session->scratch2x.data());
+    env->ReleaseFloatArrayElements(stereoPcm, inPtr, JNI_ABORT);
+    return session->writer.writeFrames(session->scratch2x.data(), numFrames * 2) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_example_kilo_playback_NativeAudioEngine_nativeFinishUpscaledFlac(
+        JNIEnv* env, jclass clazz, jlong handle) {
+    auto* session = reinterpret_cast<FlacStreamSession*>(handle);
+    if (!session) return JNI_FALSE;
+    const bool ok = session->writer.close();
+    delete session;
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
+Java_com_example_kilo_playback_NativeAudioEngine_nativeAbortUpscaledFlac(
+        JNIEnv* env, jclass clazz, jlong handle) {
+    auto* session = reinterpret_cast<FlacStreamSession*>(handle);
+    if (!session) return;
+    session->writer.close();
+    delete session;
 }
 
 } // extern "C"

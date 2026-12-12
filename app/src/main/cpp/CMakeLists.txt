@@ -28,6 +28,7 @@ find_library(OpenSLES_library OpenSLES)
 # Native mixer library - only .cpp files (headers are header-only)
 add_library(kilomixer SHARED
     native_mixer.cpp
+    flac_codec.cpp
     jni_bridge.cpp
 )
 

@@ -542,6 +542,89 @@ class StreamResolver(
         return info
     }
 
+    data class VideoPlaybackInfo(
+        val videoUrl: String,
+        val audioUrl: String?,
+        val userAgent: String,
+        val requestHeaders: Map<String, String>,
+        val hlsUrl: String? = null
+    )
+
+    private fun probeVideoUrl(url: String, ua: String, headers: Map<String, String>): Boolean {
+        return runCatching {
+            val req = okhttp3.Request.Builder()
+                .url(url)
+                .header("User-Agent", ua)
+                .header("Range", "bytes=0-0")
+                .header("Accept-Encoding", "identity")
+                .apply {
+                    headers.forEach { (k, v) ->
+                        if (!k.equals("User-Agent", ignoreCase = true) &&
+                            !k.equals("Range", ignoreCase = true) &&
+                            !k.equals("Accept-Encoding", ignoreCase = true)
+                        ) {
+                            header(k, v)
+                        }
+                    }
+                }
+                .build()
+            apiHttp.newCall(req).execute().use { resp ->
+                resp.code in 200..299 || resp.code == 206
+            }
+        }.getOrDefault(false)
+    }
+
+    /**
+     * Prism video resolution: resolves deciphered H.264/MP4 video + best audio (or muxed/HLS fallback)
+     * with exact client User-Agent and request headers, probing URLs to avoid 403s.
+     */
+    fun resolveVideo(songId: String, maxHeight: Int = 720): VideoPlaybackInfo? {
+        val videoId = versionOf(songId) ?: songId
+        val signedIn = settings.current.isLoggedIn
+        val candidates = buildList {
+            add(formats(videoId, forVideo = true))
+            directFormats(videoId, signedIn)?.let { add(it) }
+            if (!signedIn) signedOutFormats(videoId)?.let { add(it) }
+        }
+        val quality = qualityNow(premiumInHand = settings.current.premiumStream)
+        for (f in candidates) {
+            val clientParam = f.hlsUrl?.let { Uri.parse(it).getQueryParameter("c").orEmpty() }.orEmpty()
+            val (baseUa, baseHeaders) = requestTupleFor(f.client, f.via, clientParam)
+            if (f.live && !f.hlsUrl.isNullOrBlank()) {
+                return VideoPlaybackInfo(f.hlsUrl, null, baseUa, baseHeaders, hlsUrl = f.hlsUrl)
+            }
+            val muxed = pickVideo(f.muxed, maxHeight) ?: f.muxed.firstOrNull()
+            if (muxed != null) {
+                val mUrl = runCatching { muxed.url }.getOrNull()
+                if (!mUrl.isNullOrBlank()) {
+                    val cParam = Uri.parse(mUrl).getQueryParameter("c").orEmpty()
+                    val (ua, headers) = requestTupleFor(f.client, f.via, cParam)
+                    if (probeVideoUrl(mUrl, ua, headers)) {
+                        return VideoPlaybackInfo(mUrl, null, ua, headers)
+                    }
+                }
+            }
+            val videoOnly = pickVideo(f.videoOnly, maxHeight)
+            val audioOnly = pickAudio(f.audio, quality.quality)
+            if (videoOnly != null && audioOnly != null) {
+                val vUrl = runCatching { videoOnly.url }.getOrNull()
+                val aUrl = runCatching { audioOnly.url }.getOrNull()
+                if (!vUrl.isNullOrBlank() && !aUrl.isNullOrBlank()) {
+                    val cParam = Uri.parse(vUrl).getQueryParameter("c").orEmpty()
+                    val (ua, headers) = requestTupleFor(f.client, f.via, cParam)
+                    if (probeVideoUrl(vUrl, ua, headers)) {
+                        return VideoPlaybackInfo(vUrl, aUrl, ua, headers)
+                    }
+                }
+            }
+            val hls = f.hlsUrl
+            if (!hls.isNullOrBlank()) {
+                return VideoPlaybackInfo(hls, null, baseUa, baseHeaders, hlsUrl = hls)
+            }
+        }
+        return null
+    }
+
     private fun requestTupleFor(
         client: InnerTube.PlayerClient?,
         via: String,

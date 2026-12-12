@@ -82,6 +82,8 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
+import androidx.media3.extractor.DefaultExtractorsFactory
+import com.example.kilo.streaming.StreamRecoveryDataSourceFactory
 import androidx.media3.session.CommandButton
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
@@ -687,7 +689,9 @@ object PlayerHolder {
     @Volatile private var lastPlayIntent = false
 
     fun isRetrying(videoId: String): Boolean =
-        (retryAttempts[videoId] ?: 0) in 1..MAX_PLAYBACK_RETRIES
+        (retryAttempts[videoId] ?: 0) in 1..(MAX_PLAYBACK_RETRIES + 1) ||
+            pendingErrorRecoveries.containsKey(videoId) ||
+            RecoveryCoordinator.state(videoId) == RecoveryCoordinator.State.RECOVERING
 
     fun lastPlaybackPosition(videoId: String): Long {
         val activePlayer = player
@@ -755,8 +759,8 @@ object PlayerHolder {
         val meter = DefaultBandwidthMeter.Builder(app).build()
         bandwidthMeter = meter
         val http = StreamRequestPolicy.httpFactory()
-            .setConnectTimeoutMs(10_000)
-            .setReadTimeoutMs(10_000)
+            .setConnectTimeoutMs(4_500)
+            .setReadTimeoutMs(6_500)
             .setAllowCrossProtocolRedirects(true)
             .setTransferListener(object : TransferListener {
                 override fun onTransferInitializing(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
@@ -777,11 +781,19 @@ object PlayerHolder {
                 override fun onBytesTransferred(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean, bytesTransferred: Int) = Unit
                 override fun onTransferEnd(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
             })
+        StreamRecoveryDataSourceFactory.install(
+            streamForRequest = ::streamForDataSpec,
+            resolveAlternative = { spec, failed -> resolveAlternativeForDataSource(app, spec, failed) },
+            reportFailure = FastStream::reportPlaybackFailure,
+            onAlternativesExhausted = ::markSourceAlternativesExhausted
+        )
+        val upstreamWithRecovery = StreamRecoveryDataSourceFactory.wrap(
+            DefaultDataSource.Factory(app, http),
+            "player"
+        )
         val cachedFactory = CacheDataSource.Factory()
             .setCache(AudioCache.get(app))
-            .setUpstreamDataSourceFactory(
-                DefaultDataSource.Factory(app, http)
-            )
+            .setUpstreamDataSourceFactory(upstreamWithRecovery)
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
 
         val resolver = ResolvingDataSource.Resolver { spec ->
@@ -794,9 +806,14 @@ object PlayerHolder {
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .setUsage(C.USAGE_MEDIA)
             .build()
+        val extractorsFactory = DefaultExtractorsFactory()
+            .setConstantBitrateSeekingEnabled(true)
+            .setConstantBitrateSeekingAlwaysEnabled(true)
         val createMediaSourceFactory = {
-            DefaultMediaSourceFactory(ResolvingDataSource.Factory(cachedFactory, resolver))
-                .setLoadErrorHandlingPolicy(PlaybackLoadErrorPolicy())
+            DefaultMediaSourceFactory(
+                ResolvingDataSource.Factory(cachedFactory, resolver),
+                extractorsFactory
+            ).setLoadErrorHandlingPolicy(PlaybackLoadErrorPolicy())
         }
 
         val buildKaraokeRenderersFactory = {
@@ -807,8 +824,9 @@ object PlayerHolder {
                     enableAudioTrackPlaybackParams: Boolean
                 ): AudioSink {
                     val karaokeProcessor = Sing.getInstance(app).getKaraokeAudioProcessor()
+                    val upscalerProcessor = com.example.kilo.playback.FatLlamaAudioProcessor()
                     return DefaultAudioSink.Builder(context)
-                        .setAudioProcessors(arrayOf(karaokeProcessor))
+                        .setAudioProcessors(arrayOf(karaokeProcessor, upscalerProcessor))
                         .setEnableFloatOutput(enableFloatOutput)
                         .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                         .build()
@@ -826,6 +844,7 @@ object PlayerHolder {
                         /* bufferForPlaybackMs = */ 200,
                         /* bufferForPlaybackAfterRebufferMs = */ 400
                     )
+                    .setBackBuffer(/* backBufferDurationMs = */ 30_000, /* retainBackBufferFromKeyframe = */ true)
                     .setTargetBufferBytes(-1)
                     .setPrioritizeTimeOverSizeThresholds(true)
                     .build()
@@ -843,6 +862,7 @@ object PlayerHolder {
                 .setLoadControl(
                     DefaultLoadControl.Builder()
                         .setBufferDurationsMs(15_000, 50_000, 200, 400)
+                        .setBackBuffer(30_000, true)
                         .setTargetBufferBytes(-1)
                         .setPrioritizeTimeOverSizeThresholds(true)
                         .build()
@@ -1817,11 +1837,14 @@ object PlayerHolder {
             LosslessSource.invalidateForRefresh(effectiveVideoId)
             FastStream.invalidateForRefresh(effectiveVideoId)
         }
-        val repositoryCandidate = if (forceRefresh) null else PlaybackRepository.resolvedStream(effectiveVideoId)
-        val repositoryHit = repositoryCandidate?.takeIf(FastStream::validate)
+        val now = System.currentTimeMillis()
+        val repositoryCandidate = if (forceRefresh) null else (PlaybackRepository.resolvedStream(effectiveVideoId) ?: FastStream.peek(effectiveVideoId))
+        val repositoryHit = repositoryCandidate?.takeIf { cached ->
+            cached.url.isNotBlank() && (cached.expiresAtEpochMs <= 0L || cached.expiresAtEpochMs > now + 60_000L)
+        }
         if (repositoryCandidate != null && repositoryHit == null) {
-            Log.w("KiloPlayback", "cached stream URL rejected id=$effectiveVideoId; resolving a fresh source")
-            invalidateStreamSource(effectiveVideoId, refused = true)
+            Log.w("KiloPlayback", "cached stream URL expired id=$effectiveVideoId; resolving a fresh source")
+            invalidateStreamSource(effectiveVideoId, refused = false)
         }
         val cacheHit = repositoryHit != null || (!forceRefresh && ResolvedTrackCache.peek(effectiveVideoId) != null)
         PlaybackMetrics.onResolverStarted(effectiveVideoId, cacheHit)
@@ -1831,11 +1854,12 @@ object PlayerHolder {
             PlaybackWarmupManager.onResolverReady()
             return cached
         }
-        // Use YtRepo.fetchStream (NewPipeExtractor) first for instant (< 200 ms) stream resolution,
-        // with Prism's StreamResolver pipeline as fallback.
+        // Race/resolve via YtRepo.fetchStream (parallel pooled OkHttp) first, then StreamResolverProvider,
+        // and finally JioSaavn 320k / Local FLAC fallback so tracks never fail with "Couldn't play".
         val info = try {
             YtRepo.fetchStream(effectiveVideoId)
                 ?: runCatching { StreamResolverProvider.getOrCreate(ctx).resolve(effectiveVideoId) }.getOrNull()
+                ?: resolveFallbackAudioSource(ctx, videoId, effectiveVideoId)
         } catch (error: Throwable) {
             PlaybackMetrics.onResolverFinished(effectiveVideoId, startedAt, null, error.message)
             PlaybackWarmupManager.onResolverReady()
@@ -1850,6 +1874,45 @@ object PlayerHolder {
         PlaybackMetrics.onResolverFinished(effectiveVideoId, startedAt, info)
         PlaybackWarmupManager.onResolverReady()
         return info
+    }
+
+    private fun resolveFallbackAudioSource(
+        ctx: Context,
+        rawVideoId: String,
+        effectiveVideoId: String
+    ): StreamInfo? {
+        val song = PlaybackRepository.song(rawVideoId)
+            ?: PlaybackRepository.song(effectiveVideoId)
+            ?: LosslessSource.song(rawVideoId)
+            ?: LosslessSource.song(effectiveVideoId)
+            ?: return null
+        if (song.title.isBlank()) return null
+        return runCatching {
+            kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+                kotlinx.coroutines.withTimeoutOrNull(4_000L) {
+                    val localFlac = com.example.kilo.domain.audio.LocalFlacFolderResolver(ctx.applicationContext)
+                        .resolve(song.title, song.artist, null, song.durationMs)
+                    val resolved = localFlac
+                        ?: com.example.kilo.data.remote.jiosaavn.JioSaavnProvider
+                            .resolveStream(song.title, song.artist, song.durationMs)
+                        ?: return@withTimeoutOrNull null
+                    StreamInfo(
+                        url = resolved.streamUrl,
+                        codec = if (resolved.isLossless) "FLAC • 96.0 kHz • Lossless" else "AAC • 48.0 kHz • 320 kbps • Stereo",
+                        userAgent = "Mozilla/5.0",
+                        requestHeaders = mapOf("User-Agent" to "Mozilla/5.0", "Accept-Encoding" to "identity"),
+                        bitrateKbps = if (resolved.isLossless) 1411 else 320,
+                        expiresAtEpochMs = System.currentTimeMillis() + 6L * 3600_000L,
+                        videoId = effectiveVideoId,
+                        clientId = resolved.providerName
+                    )
+                }
+            }
+        }.onSuccess { fallback ->
+            if (fallback != null) {
+                Log.i("KiloPlayback", "fallbackAudioSourceReady id=$effectiveVideoId provider=${fallback.clientId}")
+            }
+        }.getOrNull()
     }
 
     private fun resolve(ctx: Context, spec: DataSpec): DataSpec {
@@ -3988,6 +4051,36 @@ class VybeMediaService : MediaLibraryService() {
             args: Bundle
         ): ListenableFuture<SessionResult> = traceCallback("onCustomCommand controller=${controller.packageName} action=${customCommand.customAction}") {
             when (customCommand.customAction) {
+                com.example.kilo.auto.KiloAutoEnhancements.CUSTOM_ACTION_LIKE_AND_CACHE -> {
+                    AndroidAutoRepository.dispatch { player ->
+                        val song = player.currentMediaItem?.toSong()
+                        if (song != null) {
+                            io.execute {
+                                Favorites.toggle(song)
+                                com.example.kilo.auto.KiloAutoEnhancements.saveToCarFinds(
+                                    this@VybeMediaService, song.id, song.title, song.artist
+                                )
+                            }
+                        }
+                        main.post(::updateLayout)
+                    }
+                    return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                }
+                com.example.kilo.auto.KiloAutoEnhancements.CUSTOM_ACTION_SWITCH_SOURCE -> {
+                    AndroidAutoRepository.dispatch { player ->
+                        val song = player.currentMediaItem?.toSong()
+                        if (song != null) {
+                            io.execute {
+                                kotlinx.coroutines.runBlocking {
+                                    com.example.kilo.auto.KiloAutoEnhancements.resolveAlternateStreamUrl(
+                                        this@VybeMediaService, song.title, song.artist
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                }
                 LIKE_COMMAND.customAction -> {
                     AndroidAutoRepository.dispatch { player ->
                         val song = player.currentMediaItem?.toSong()

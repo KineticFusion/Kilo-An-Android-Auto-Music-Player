@@ -27,6 +27,13 @@
 
 ## ✨ Features
 
+### 🔊 **C++20 24-Bit/96kHz Upscaler & Streaming FLAC**
+FatLlama-inspired real-time & offline audio upscaling in native C++20:
+- **Band-limited 2x sinc + IST DSP** — Enhances lossy streams to 24-bit/96kHz (or 88.2kHz) with `-14 LUFS` soft-knee limiting
+- **Streaming FLAC export** — `< 2 MB` peak RAM, 256-entry CRC-16 LUT, Vorbis tags, and automatic track hot-swap
+- **Playlist & Queue Batch Preloading** — 3-worker parallel pipeline to preload entire playlists or queues as 24-bit FLAC for `0ms` offline Android Auto playback
+- **Audio Lab & Live Art** — 10-band Parametric EQ + AutoEQ `.txt` import, Slowed+Reverb, Bad-Verse Trimmer, Mashup Deck, and 60/120fps animated Live Art canvas
+
 ### 🎵 **Native Crossfade Engine** (BitChord-Style)
 True gapless transitions with a **C++/NDK native mixer** using Oboe 1.9.3.
 - **Equal-power curves** — `cos/sin` for constant perceived loudness

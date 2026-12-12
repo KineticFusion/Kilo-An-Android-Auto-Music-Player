@@ -86,6 +86,61 @@ object NativeAudioEngine {
     @Suppress("UNUSED_PARAMETER")
     external fun nativeSetVocalLevel(level: Float)
 
+    // FatLlama 24-bit/96kHz AudioUpscaler + Audio Lab C++ DSP Suite + Native FLAC export
+    @Suppress("UNUSED_PARAMETER")
+    external fun nativeConfigureUpscaler(sourceRate: Int, bitPerfectPassthrough: Boolean, enabled: Boolean)
+
+    @Suppress("UNUSED_PARAMETER")
+    external fun nativeProcessDspBlock(stereoInterleaved: FloatArray, numFrames: Int)
+
+    @Suppress("UNUSED_PARAMETER")
+    external fun nativeSetAudioLabEqBand(band: Int, gainDb: Float)
+
+    @Suppress("UNUSED_PARAMETER")
+    external fun nativeSetAudioLabReverb(mix: Float)
+
+    @Suppress("UNUSED_PARAMETER")
+    external fun nativeSetAudioLabVibe(presetId: Int)
+
+    @Suppress("UNUSED_PARAMETER")
+    external fun nativeSetHighwayBoostDb(boostDb: Float)
+
+    @Suppress("UNUSED_PARAMETER")
+    external fun nativeExportUpscaledFlac(
+        outPath: String,
+        stereo48k: FloatArray,
+        numFrames: Int,
+        title: String,
+        artist: String,
+        album: String,
+        isrc: String,
+        coverArt: ByteArray?
+    ): Boolean
+
+    @Suppress("UNUSED_PARAMETER")
+    external fun nativeBeginUpscaledFlac(
+        outPath: String,
+        sourceSampleRate: Int,
+        title: String,
+        artist: String,
+        album: String,
+        isrc: String,
+        coverArt: ByteArray?
+    ): Long
+
+    @Suppress("UNUSED_PARAMETER")
+    external fun nativeWriteUpscaledFlacChunk(
+        handle: Long,
+        stereoPcm: FloatArray,
+        numFrames: Int
+    ): Boolean
+
+    @Suppress("UNUSED_PARAMETER")
+    external fun nativeFinishUpscaledFlac(handle: Long): Boolean
+
+    @Suppress("UNUSED_PARAMETER")
+    external fun nativeAbortUpscaledFlac(handle: Long)
+
     // Accompaniment level for karaoke Mid-Side DSP
     @Suppress("UNUSED_PARAMETER")
     external fun nativeSetAccompanimentLevel(level: Float)
