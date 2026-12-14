@@ -7,11 +7,11 @@ plugins {
 allprojects {
     configurations.all {
         resolutionStrategy {
-            force("org.jetbrains.kotlin:kotlin-stdlib:2.2.10")
-            force("org.jetbrains.kotlin:kotlin-stdlib-jdk7:2.2.10")
-            force("org.jetbrains.kotlin:kotlin-stdlib-jdk8:2.2.10")
-            force("org.jetbrains.kotlin:kotlin-reflect:2.2.10")
-            force("org.jetbrains.kotlin:kotlin-stdlib-common:2.2.10")
+            force("org.jetbrains.kotlin:kotlin-stdlib:2.5.0")
+            force("org.jetbrains.kotlin:kotlin-stdlib-jdk7:2.5.0")
+            force("org.jetbrains.kotlin:kotlin-stdlib-jdk8:2.5.0")
+            force("org.jetbrains.kotlin:kotlin-reflect:2.5.0")
+            force("org.jetbrains.kotlin:kotlin-stdlib-common:2.5.0")
         }
     }
 }
