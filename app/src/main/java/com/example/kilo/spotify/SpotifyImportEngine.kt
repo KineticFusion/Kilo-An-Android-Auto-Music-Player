@@ -78,7 +78,7 @@ object SpotifyTrackMatcher {
             "\\s+-\\s+(?:remaster(?:ed)?|live|radio edit|single version|acoustic).*$",
         RegexOption.IGNORE_CASE
     )
-    private val PUNCT_REGEX = Regex("[^a-z0-9\\s]")
+    private val PUNCT_REGEX = Regex("[^\\p{L}\\p{N}\\s]")
 
     fun normalize(input: String): String {
         return NOISE_REGEX.replace(input, " ")
@@ -141,7 +141,10 @@ object SpotifyTrackMatcher {
             ytResults = runCatching { YtRepo.searchSongs(cleanTitle) }.getOrDefault(emptyList())
                 .filter { it.videoId.isNotBlank() }
         }
-        if (ytResults.isEmpty()) return SpotifyMatchOutcome.NoMatch
+        if (ytResults.isEmpty()) {
+            val saavnHit = bestScoredSaavnMatch(spotify, cleanTitle, primaryArtist)
+            return if (saavnHit != null) SpotifyMatchOutcome.Matched(saavnHit, 0.78f) else SpotifyMatchOutcome.NoMatch
+        }
 
         val scored = ytResults
             .filter { yt ->
@@ -175,13 +178,52 @@ object SpotifyTrackMatcher {
         val durationClose = !missingDuration && abs(bestYt.durationMs - spotify.durationMs) <= 15_000L
 
         return when {
-            // Prism TrackMatcher rule: when artist + title fit and duration matches (or no duration is given), it's a sure match
+            // Tier 1: Artist + title + close duration (or missing duration)
             artistOk && titleNear && (durationClose || missingDuration) ->
                 SpotifyMatchOutcome.Matched(bestYt, maxOf(best.second, 0.85f))
-            best.second >= 0.72f -> SpotifyMatchOutcome.Matched(bestYt, best.second)
-            best.second >= 0.42f -> SpotifyMatchOutcome.NeedsLook(scored)
-            else -> SpotifyMatchOutcome.NeedsLook(scored)
+            // Tier 2: Relaxed title + primary artist ignoring duration mismatch (radio edits / extended intros)
+            artistOk && titleNear ->
+                SpotifyMatchOutcome.Matched(bestYt, maxOf(best.second, 0.74f))
+            else -> {
+                val saavnHit = bestScoredSaavnMatch(spotify, cleanTitle, primaryArtist)
+                if (saavnHit != null) SpotifyMatchOutcome.Matched(saavnHit, 0.74f)
+                else SpotifyMatchOutcome.NeedsLook(scored)
+            }
         }
+    }
+
+    private fun bestScoredSaavnMatch(
+        spotify: SpotifyImportTrack,
+        cleanTitle: String,
+        primaryArtist: String
+    ): SongItemClean? {
+        val candidates = runCatching {
+            kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+                kotlinx.coroutines.withTimeoutOrNull(3_500L) {
+                    com.example.kilo.data.remote.jiosaavn.JioSaavnProvider
+                        .searchSongs("$cleanTitle $primaryArtist".trim(), limit = 6)
+                        .filter { it.audioUrl.isNotBlank() }
+                }
+            }
+        }.getOrNull().orEmpty()
+        if (candidates.isEmpty()) return null
+        val spTitle = normalize(spotify.title)
+        val spPrimaryArtist = normalize(primaryArtist)
+        return candidates
+            .map { cand -> cand to scoreMatch(spotify, cand) }
+            .sortedByDescending { it.second }
+            .firstOrNull { (cand, score) ->
+                val candTitle = normalize(cand.title)
+                val candArtist = normalize(cand.artist)
+                val titleOk = candTitle == spTitle ||
+                    (spTitle.isNotBlank() && (candTitle.contains(spTitle) || spTitle.contains(candTitle))) ||
+                    tokenSimilarity(spTitle, candTitle) >= 0.65f
+                val artistOk = spPrimaryArtist.isBlank() ||
+                    candArtist.contains(spPrimaryArtist) ||
+                    spPrimaryArtist.contains(candArtist) ||
+                    tokenSimilarity(spPrimaryArtist, candArtist) >= 0.45f
+                titleOk && artistOk && score >= 0.60f
+            }?.first
     }
 }
 
@@ -550,31 +592,45 @@ object SpotifyWebLibraryFetcher {
         }
 
         fun getJson(url: String): JSONObject? {
-            val req = Request.Builder()
-                .url(url)
-                .header("Authorization", "Bearer $accessToken")
-                .header("Accept", "application/json")
-                .header("App-Platform", "WebPlayer")
-                .header("Origin", "https://open.spotify.com")
-                .header("Referer", "https://open.spotify.com/")
-                .header(
-                    "User-Agent",
-                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
-                )
-                .build()
-            return runCatching {
-                http.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) return@use null
-                    val body = resp.body?.string().orEmpty()
-                    if (body.isBlank()) null else JSONObject(body)
-                }
-            }.getOrNull()
+            var backoffMs = 800L
+            for (attempt in 0..3) {
+                val req = Request.Builder()
+                    .url(url)
+                    .header("Authorization", "Bearer $accessToken")
+                    .header("Accept", "application/json")
+                    .header("Accept-Language", Locale.getDefault().toLanguageTag())
+                    .header("App-Platform", "WebPlayer")
+                    .header("Origin", "https://open.spotify.com")
+                    .header("Referer", "https://open.spotify.com/")
+                    .header(
+                        "User-Agent",
+                        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+                    )
+                    .build()
+                val res = runCatching {
+                    http.newCall(req).execute().use { resp ->
+                        if (resp.code == 429 || resp.code in 500..599) {
+                            val retryAfterSec = resp.header("Retry-After")?.toLongOrNull()
+                            val waitMs = (retryAfterSec?.times(1000L) ?: backoffMs).coerceIn(500L, 15_000L)
+                            Thread.sleep(waitMs)
+                            return@use null to true
+                        }
+                        if (!resp.isSuccessful) return@use null to false
+                        val body = resp.body?.string().orEmpty()
+                        (if (body.isBlank()) null else JSONObject(body)) to false
+                    }
+                }.getOrElse { null to (attempt < 3) }
+                if (res.first != null) return res.first
+                if (!res.second) return null
+                backoffMs = (backoffMs * 2).coerceAtMost(8000L)
+            }
+            return null
         }
 
         val liked = mutableListOf<SpotifyImportTrack>()
         var nextLiked: String? = "https://api.spotify.com/v1/me/tracks?limit=50"
         var likedPages = 0
-        while (nextLiked != null && likedPages < 40) {
+        while (nextLiked != null && likedPages < 200) {
             val json = getJson(nextLiked) ?: break
             val items = json.optJSONArray("items") ?: JSONArray()
             for (i in 0 until items.length()) {
@@ -587,7 +643,7 @@ object SpotifyWebLibraryFetcher {
         val playlists = mutableListOf<SpotifyImportPlaylist>()
         var nextPl: String? = "https://api.spotify.com/v1/me/playlists?limit=50"
         var plPages = 0
-        while (nextPl != null && plPages < 10) {
+        while (nextPl != null && plPages < 50) {
             val json = getJson(nextPl) ?: break
             val items = json.optJSONArray("items") ?: JSONArray()
             for (i in 0 until items.length()) {
@@ -597,7 +653,7 @@ object SpotifyWebLibraryFetcher {
                 val plTracks = mutableListOf<SpotifyImportTrack>()
                 var trUrl: String? = "https://api.spotify.com/v1/playlists/$plId/tracks?limit=100"
                 var trPages = 0
-                while (trUrl != null && trPages < 20) {
+                while (trUrl != null && trPages < 100) {
                     val trJson = getJson(trUrl) ?: break
                     val trItems = trJson.optJSONArray("items") ?: JSONArray()
                     for (j in 0 until trItems.length()) {

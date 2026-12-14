@@ -187,6 +187,11 @@ private class PlaybackLoadErrorPolicy : DefaultLoadErrorHandlingPolicy(5) {
         return super.getRetryDelayMsFor(loadErrorInfo)
     }
 }
+object OfflineFailoverCoordinator {
+    @Volatile
+    var mainUiActive: Boolean = false
+}
+
 private const val TAB_RADIO = "tab_radio"
 private const val TAB_RADIO_BROWSE = "tab_radio_browse"
 private const val TAB_RADIO_FAVORITES = "tab_radio_favorites"
@@ -827,7 +832,7 @@ object PlayerHolder {
                     val upscalerProcessor = com.example.kilo.playback.FatLlamaAudioProcessor()
                     return DefaultAudioSink.Builder(context)
                         .setAudioProcessors(arrayOf(karaokeProcessor, upscalerProcessor))
-                        .setEnableFloatOutput(enableFloatOutput)
+                        .setEnableFloatOutput(true)
                         .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                         .build()
                 }
@@ -2251,6 +2256,69 @@ class VybeMediaService : MediaLibraryService() {
         postPlaybackNotification()
         main.postDelayed(sessionSnapshotTicker, SESSION_SNAPSHOT_INTERVAL_MS)
         main.postDelayed(serviceHeartbeat, SERVICE_HEARTBEAT_INTERVAL_MS)
+        NetworkHealthMonitor.start(this)
+        NetworkHealthMonitor.addListener(aaNetworkListener)
+    }
+
+    private var aaFailoverActive = false
+    private var aaPreOfflineItems: List<MediaItem> = emptyList()
+    private var aaPreOfflineIndex = 0
+    private var aaPreOfflinePosMs = 0L
+    private var aaPendingFailoverRunnable: Runnable? = null
+
+    private val aaNetworkListener: (com.example.kilo.networkmonitor.NetworkHealthSnapshot) -> Unit = { snap ->
+        val isOffline = snap.transport == com.example.kilo.networkmonitor.NetworkTransport.OFFLINE || !snap.validated
+        aaPendingFailoverRunnable?.let { main.removeCallbacks(it) }
+        val r = Runnable {
+            if (OfflineFailoverCoordinator.mainUiActive) return@Runnable
+            if (!getSharedPreferences("vybe_app_settings", MODE_PRIVATE).getBoolean("auto_offline_downloads_switch", true)) return@Runnable
+            val p = session?.player ?: return@Runnable
+            if (isOffline && !aaFailoverActive) {
+                val curUri = p.currentMediaItem?.localConfiguration?.uri?.toString().orEmpty()
+                val alreadyLocal = curUri.startsWith("file://") || curUri.startsWith("content://")
+                if (!alreadyLocal) {
+                    val downloads = downloadedMediaItems()
+                    if (downloads.isNotEmpty()) {
+                        val saved = mutableListOf<MediaItem>()
+                        for (i in 0 until p.mediaItemCount) saved += p.getMediaItemAt(i)
+                        aaPreOfflineItems = saved
+                        aaPreOfflineIndex = p.currentMediaItemIndex.coerceAtLeast(0)
+                        aaPreOfflinePosMs = p.currentPosition.coerceAtLeast(0L)
+                        aaFailoverActive = true
+                        p.setMediaItems(downloads, 0, 0L)
+                        p.prepare()
+                        p.play()
+                        runCatching { session?.notifyChildrenChanged(ROOT, 0, null) }
+                        android.widget.Toast.makeText(
+                            this@VybeMediaService,
+                            "No internet — switched Android Auto to Downloads (${downloads.size} tracks)",
+                            android.widget.Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            } else if (!isOffline && aaFailoverActive) {
+                aaFailoverActive = false
+                val restore = aaPreOfflineItems
+                val restoreIdx = aaPreOfflineIndex
+                val restorePos = aaPreOfflinePosMs
+                aaPreOfflineItems = emptyList()
+                if (restore.isNotEmpty()) {
+                    val safeIdx = restoreIdx.coerceIn(0, restore.lastIndex)
+                    val title = restore[safeIdx].mediaMetadata.title?.toString() ?: "previous track"
+                    p.setMediaItems(restore, safeIdx, restorePos)
+                    p.prepare()
+                    p.play()
+                    runCatching { session?.notifyChildrenChanged(ROOT, 0, null) }
+                    android.widget.Toast.makeText(
+                        this@VybeMediaService,
+                        "Internet restored — resuming $title",
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+        }
+        aaPendingFailoverRunnable = r
+        main.postDelayed(r, if (isOffline) 2_000L else 1_500L)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -2395,6 +2463,8 @@ class VybeMediaService : MediaLibraryService() {
 
     override fun onDestroy() {
         Log.i(TAG, "MediaLibraryService destroyed sessionAvailable=${session != null}")
+        NetworkHealthMonitor.removeListener(aaNetworkListener)
+        aaPendingFailoverRunnable?.let { main.removeCallbacks(it) }
         main.removeCallbacks(lyricMetadataPoller)
         main.removeCallbacks(sessionSnapshotTicker)
         main.removeCallbacks(serviceHeartbeat)

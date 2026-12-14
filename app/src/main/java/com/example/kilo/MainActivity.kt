@@ -1660,9 +1660,14 @@ data class AppStateModel(
     val trendingPlaylists: List<SongItemClean> = emptyList(),
     val playlist: List<SongItemClean> = emptyList(),
     val downloadedSongs: List<SongItemClean> = emptyList(),
+    val offlineFailoverActive: Boolean = false,
+    val offlineFailoverPopupMessage: String? = null,
     val downloadsInProgress: Map<String, DownloadTaskState> = emptyMap(),
     val isScanningDownloads: Boolean = false,
     val homeShelves: List<HomeShelf> = emptyList(),
+    val ytMixShelves: List<HomeShelf> = emptyList(),
+    val homeMixSource: String = "kilo",
+    val isSyncingYtMixes: Boolean = false,
     val officialPlaylistShelves: List<HomeShelf> = emptyList(),
     val isLoadingOfficialPlaylists: Boolean = false,
     val browseCategoryTitle: String = "",
@@ -2230,7 +2235,11 @@ fun VybeRootApp(vm: MainViewModel) {
     if (state.showSpotifyLoginDialog) {
         SpotifyLoginDialog(
             onLoginSuccess = { vm.onSpotifyLoginSuccess() },
-            onDismiss = { vm.closeSpotifyLogin() }
+            onDismiss = { vm.closeSpotifyLogin() },
+            onOpenPublicImport = {
+                vm.closeSpotifyLogin()
+                vm.setScreen(ScreenNav.LIBRARY)
+            }
         )
     }
 
@@ -2820,6 +2829,43 @@ fun VybeMainScaffold(vm: MainViewModel) {
                     }
                 }
             }
+        }
+        state.offlineFailoverPopupMessage?.let { msg ->
+            AlertDialog(
+                onDismissRequest = { vm.dismissOfflineFailoverPopup() },
+                containerColor = Color(0xFF101826),
+                title = {
+                    Text(
+                        "Switched to Downloads",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold
+                    )
+                },
+                text = {
+                    Text(
+                        msg,
+                        color = Color.White.copy(alpha = 0.85f),
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = { vm.dismissOfflineFailoverPopup() }) {
+                        Text("OK", color = state.activeSkin.highlight, fontWeight = FontWeight.Bold)
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = {
+                            vm.dismissOfflineFailoverPopup()
+                            vm.setScreen(ScreenNav.LIBRARY)
+                            vm.setLibraryTab(4)
+                        }
+                    ) {
+                        Text("Open Downloads", color = Color.White.copy(alpha = 0.85f))
+                    }
+                }
+            )
         }
     }
 }
@@ -7103,13 +7149,51 @@ private fun PersonalizedHomeScreen(vm: MainViewModel) {
                 }
             }
         }
-        // 4. Daily Mixes 1-6 (Made For You)
-        if (sections.dailyMixes.isNotEmpty()) {
+        // 4. Daily Mixes / YouTube Music Mixes (Controlled by Settings -> Home Mixes Source)
+        if ((state.homeMixSource == "kilo" || state.homeMixSource == "both") && sections.dailyMixes.isNotEmpty()) {
             item(key = "home_section_daily_mixes_6") {
                 HomeSectionHeading("Made For You", "Daily Mixes 1\u20136 \u00B7 75% familiar + 25% fresh", accent)
                 LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(11.dp)) {
                     items(sections.dailyMixes, key = { "home_dm6_${it.id}" }) { mix ->
                         DiscoveryMixCard(mix, skin) { vm.playDailyMix(mix.id) }
+                    }
+                }
+            }
+        }
+        if (state.homeMixSource == "youtube" || state.homeMixSource == "both") {
+            if (state.ytMixShelves.isNotEmpty()) {
+                state.ytMixShelves.forEach { shelf ->
+                    item(key = "home_yt_mix_${shelf.title}") {
+                        HomeSongCarousel(shelf.title, shelf.songs, skin, vm, "Synced from YouTube Music")
+                    }
+                }
+            } else {
+                item(key = "home_yt_mix_sync_prompt") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 18.dp, vertical = 6.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(primaryPanelColor(skin).copy(alpha = 0.8f))
+                            .border(1.dp, accent.copy(alpha = 0.25f), RoundedCornerShape(14.dp))
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("YouTube Music Mixes", color = skin.foreground, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                if (state.isSyncingYtMixes) "Syncing your YouTube mixes..." else "Tap Sync to load your YT mixes",
+                                color = skin.mutedForeground,
+                                fontSize = 11.sp
+                            )
+                        }
+                        FilledTonalButton(
+                            onClick = { vm.syncYoutubeMixes(showToast = true) },
+                            enabled = !state.isSyncingYtMixes
+                        ) {
+                            Text(if (state.isSyncingYtMixes) "Syncing..." else "Sync", fontSize = 12.sp)
+                        }
                     }
                 }
             }
@@ -8762,7 +8846,7 @@ private fun SpotifyAlbumDetailScreen(vm: MainViewModel) {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = { vm.setScreen(ScreenNav.SEARCH) }) {
+                IconButton(onClick = { vm.handleSystemBack() }) {
                     Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = skin.foreground, modifier = Modifier.size(24.dp))
                 }
                 Text(album.name, color = skin.foreground, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -8881,15 +8965,47 @@ private fun SpotifyPlaylistDetailScreen(vm: MainViewModel) {
         return
     }
 
+    val context = LocalContext.current
     // Fetch playlist details and tracks when screen opens
     LaunchedEffect(playlist.id) {
         loadingTracks = true
-        val provider = com.example.kilo.streaming.HybridSourceRegistry.getProvider(com.example.kilo.streaming.HybridSourceRegistry.SOURCE_ID_SPOTIFY) as? com.example.kilo.spotify.SpotifySourceProvider
-        provider?.let {
-            val result = it.fetchPlaylistDetails(playlist.id.removePrefix("spotify:playlist:"), 100)
-            result?.let { (summary, tracks) ->
-                playlistTracks = tracks
-                playlistOwner = summary.owner
+        val cleanId = playlist.id.removePrefix("spotify:playlist:")
+        val provider = (com.example.kilo.streaming.HybridSourceRegistry.getProvider(com.example.kilo.streaming.HybridSourceRegistry.SOURCE_ID_SPOTIFY) as? com.example.kilo.spotify.SpotifySourceProvider)
+            ?: com.example.kilo.spotify.SpotifySourceProvider(
+                context,
+                com.example.kilo.streaming.ConfiguredSource(
+                    id = com.example.kilo.streaming.HybridSourceRegistry.SOURCE_ID_SPOTIFY,
+                    name = "Spotify",
+                    type = com.example.kilo.streaming.SourceType.SPOTIFY,
+                    enabled = true,
+                    priority = 0
+                )
+            )
+        val result = provider.fetchPlaylistDetails(cleanId, Int.MAX_VALUE)
+        if (result != null && result.second.isNotEmpty()) {
+            playlistTracks = result.second
+            playlistOwner = result.first.owner
+        } else {
+            val importedMatch = state.savedPlaylists.firstOrNull { imp ->
+                imp.id.endsWith("_$cleanId") || imp.id == cleanId || imp.name.equals(playlist.name, ignoreCase = true)
+            }
+            if (importedMatch != null && importedMatch.songs.isNotEmpty()) {
+                playlistTracks = importedMatch.songs.map { s ->
+                    HybridTrack(
+                        canonicalId = s.id,
+                        rawId = s.id,
+                        sourceId = com.example.kilo.streaming.HybridSourceRegistry.SOURCE_ID_SPOTIFY,
+                        title = s.title,
+                        artist = s.artist,
+                        album = s.album,
+                        coverUrl = s.coverUrl,
+                        durationMs = s.durationMs,
+                        codecBadge = "Spotify • Imported",
+                        isLossless = false,
+                        isExplicit = false
+                    )
+                }
+                playlistOwner = "Spotify"
             }
         }
         loadingTracks = false
@@ -8916,7 +9032,7 @@ private fun SpotifyPlaylistDetailScreen(vm: MainViewModel) {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = { vm.setScreen(ScreenNav.SEARCH) }) {
+                IconButton(onClick = { vm.handleSystemBack() }) {
                     Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = skin.foreground, modifier = Modifier.size(24.dp))
                 }
                 Text(playlist.name, color = skin.foreground, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -8955,9 +9071,13 @@ private fun SpotifyPlaylistDetailScreen(vm: MainViewModel) {
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(playlist.name, color = skin.foreground, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text("By $playlistOwner", color = skin.foreground.copy(alpha = 0.8f), fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("${playlist.trackCount} songs", color = skin.mutedForeground, fontSize = 13.sp)
+                    Text("${if (playlistTracks.isNotEmpty()) playlistTracks.size else playlist.trackCount} songs", color = skin.mutedForeground, fontSize = 13.sp)
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                    androidx.compose.foundation.layout.FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         Button(onClick = {
                             // Play playlist from first track
                             playlistTracks.firstOrNull()?.let { track ->
@@ -8965,18 +9085,18 @@ private fun SpotifyPlaylistDetailScreen(vm: MainViewModel) {
                                 vm.playSongFromShelf(trackItem, playlistTracks.map { it.toSongItemClean() }, "spotify_playlist")
                             }
                         }, colors = ButtonDefaults.buttonColors(containerColor = SpotifyColors.GREEN), enabled = playlistTracks.isNotEmpty()) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Default.PlayArrow, contentDescription = null, tint = Color.Black)
-                                Text("Play", color = Color.Black, fontWeight = FontWeight.SemiBold)
+                                Text("Play", color = Color.Black, fontWeight = FontWeight.SemiBold, maxLines = 1)
                             }
                         }
                         Button(onClick = {
                             // Add to queue
                             vm.addToQueue(playlistTracks.map { it.toSongItemClean() })
                         }, colors = ButtonDefaults.buttonColors(containerColor = primaryPanelColor(skin)), enabled = playlistTracks.isNotEmpty()) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Default.QueueMusic, contentDescription = null, tint = skin.foreground)
-                                Text("Add to queue", color = skin.foreground, fontWeight = FontWeight.SemiBold)
+                                Text("Queue", color = skin.foreground, fontWeight = FontWeight.SemiBold, maxLines = 1)
                             }
                         }
                         FilledTonalButton(
@@ -8990,7 +9110,7 @@ private fun SpotifyPlaylistDetailScreen(vm: MainViewModel) {
                         ) {
                             Icon(Icons.Default.GraphicEq, contentDescription = null, tint = accent)
                             Spacer(Modifier.width(6.dp))
-                            Text("Preload 24-bit FLAC", color = skin.foreground, fontWeight = FontWeight.SemiBold)
+                            Text("Preload FLAC", color = skin.foreground, fontWeight = FontWeight.SemiBold, maxLines = 1)
                         }
                     }
                 }
@@ -9051,6 +9171,10 @@ private fun PlaybackSettingsScreen(vm: MainViewModel) {
     var offlineLyrics by remember { mutableStateOf(LyricsSettings.offlineCache(context)) }
     var lyricTranslation by remember { mutableStateOf(LyricsSettings.translationEnabled(context)) }
     var animatedLyrics by remember { mutableStateOf(LyricsSettings.animatedHighlight(context)) }
+    val appPrefs = remember { context.getSharedPreferences("vybe_app_settings", Context.MODE_PRIVATE) }
+    var playUpscaledFromStart by remember { mutableStateOf(appPrefs.getBoolean("play_upscaled_from_start", true)) }
+    var playStrippedFromStart by remember { mutableStateOf(appPrefs.getBoolean("play_stripped_from_start", true)) }
+    var autoOfflineSwitch by remember { mutableStateOf(appPrefs.getBoolean("auto_offline_downloads_switch", true)) }
     val lyricMetrics = remember { LyricsMetrics.snapshot() }
     val transitionMetrics = remember { CrossfadeMetrics.snapshot() }
     val lyricsCacheCount = remember { LyricsCache.memorySize() }
@@ -9108,6 +9232,48 @@ private fun PlaybackSettingsScreen(vm: MainViewModel) {
                         Text("Keep the current song on repeat.", color = Color.White.copy(alpha = 0.62f), fontSize = 12.sp)
                     }
                     Switch(checked = state.repeatCurrentTrack, onCheckedChange = vm::setRepeatCurrentTrack)
+                }
+                HorizontalDivider(color = Color.White.copy(alpha = 0.10f), modifier = Modifier.padding(vertical = 5.dp))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Play upscaled song from start", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        Text("Restart from 0:00 when 24-bit FLAC upscaling finishes.", color = Color.White.copy(alpha = 0.62f), fontSize = 12.sp)
+                    }
+                    Switch(
+                        checked = playUpscaledFromStart,
+                        onCheckedChange = { enabled ->
+                            playUpscaledFromStart = enabled
+                            appPrefs.edit().putBoolean("play_upscaled_from_start", enabled).apply()
+                        }
+                    )
+                }
+                HorizontalDivider(color = Color.White.copy(alpha = 0.10f), modifier = Modifier.padding(vertical = 5.dp))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Play vocally stripped song from start", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        Text("Restart from 0:00 when vocal separation finishes.", color = Color.White.copy(alpha = 0.62f), fontSize = 12.sp)
+                    }
+                    Switch(
+                        checked = playStrippedFromStart,
+                        onCheckedChange = { enabled ->
+                            playStrippedFromStart = enabled
+                            appPrefs.edit().putBoolean("play_stripped_from_start", enabled).apply()
+                        }
+                    )
+                }
+                HorizontalDivider(color = Color.White.copy(alpha = 0.10f), modifier = Modifier.padding(vertical = 5.dp))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Auto-switch to Downloads offline", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        Text("Play downloaded tracks when internet drops and resume when back.", color = Color.White.copy(alpha = 0.62f), fontSize = 12.sp)
+                    }
+                    Switch(
+                        checked = autoOfflineSwitch,
+                        onCheckedChange = { enabled ->
+                            autoOfflineSwitch = enabled
+                            appPrefs.edit().putBoolean("auto_offline_downloads_switch", enabled).apply()
+                        }
+                    )
                 }
                 HorizontalDivider(color = Color.White.copy(alpha = 0.10f), modifier = Modifier.padding(vertical = 5.dp))
                 CustomizationToggleRow(
@@ -10339,6 +10505,7 @@ fun BitChordSettingsScreen(vm: MainViewModel) {
     var losslessSourceToken by remember { mutableStateOf("") }
     var regionMenuExpanded by remember { mutableStateOf(false) }
     var sourceModeMenuExpanded by remember { mutableStateOf(false) }
+    var homeMixMenuExpanded by remember { mutableStateOf(false) }
     var showVoiceControlGuide by remember { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         vm.setDownloadDirectory(uri)
@@ -10557,6 +10724,45 @@ fun BitChordSettingsScreen(vm: MainViewModel) {
                     }
                 }
             }
+            HorizontalDivider(color = Color.White.copy(alpha = 0.06f), modifier = Modifier.padding(horizontal = 16.dp))
+            Box {
+                SettingsRowItem(
+                    icon = Icons.Default.AutoAwesome,
+                    title = "Home Mixes Source",
+                    subtitle = when (state.homeMixSource) {
+                        "youtube" -> "YouTube Music Mixes (Supermix, Discover, Replay)"
+                        "both" -> "Both KILO Daily Mixes & YouTube Music Mixes"
+                        else -> "KILO's own Daily Mixes 1\u20136"
+                    },
+                    trailingValue = when (state.homeMixSource) {
+                        "youtube" -> "YT Mixes"
+                        "both" -> "Both"
+                        else -> "KILO"
+                    },
+                    onClick = { homeMixMenuExpanded = true }
+                )
+                DropdownMenu(expanded = homeMixMenuExpanded, onDismissRequest = { homeMixMenuExpanded = false }) {
+                    listOf(
+                        "kilo" to "KILO's Own Mixes",
+                        "youtube" to "YouTube Music Mixes",
+                        "both" to "Both (KILO + YouTube)"
+                    ).forEach { (mode, label) ->
+                        DropdownMenuItem(
+                            text = { Text(label) },
+                            onClick = { homeMixMenuExpanded = false; vm.setHomeMixSource(mode) },
+                            trailingIcon = if (state.homeMixSource == mode) ({ Icon(Icons.Default.Check, contentDescription = null) }) else null
+                        )
+                    }
+                }
+            }
+            HorizontalDivider(color = Color.White.copy(alpha = 0.06f), modifier = Modifier.padding(horizontal = 16.dp))
+            SettingsRowItem(
+                icon = Icons.Default.Refresh,
+                title = "Sync YouTube Mixes",
+                subtitle = if (state.isSyncingYtMixes) "Syncing mixes from YouTube Music..." else if (state.ytMixShelves.isNotEmpty()) "${state.ytMixShelves.size} YouTube Mix shelf(s) synced" else "Fetch your YouTube Music Supermix & Mixes into Home",
+                trailingValue = if (state.isSyncingYtMixes) "Syncing..." else "Sync",
+                onClick = { vm.syncYoutubeMixes(showToast = true) }
+            )
         }
 
         SettingsSectionHeader("LYRICS PROVIDERS")
@@ -13088,6 +13294,23 @@ private fun PlaylistDetailScreen(vm: MainViewModel) {
                         )
                     }
                 }
+                val unmatchedCount = remember(playableTracks) {
+                    playableTracks.count { it.videoId.startsWith("spotify_saved_") || it.id.startsWith("spotify_saved_") }
+                }
+                if (unmatchedCount > 0) {
+                    TextButton(
+                        onClick = { vm.retryUnmatchedInPlaylist(playlist.id) },
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp)
+                    ) {
+                        Text(
+                            "Retry Unmatched ($unmatchedCount)",
+                            color = accent,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                    }
+                }
                 if (showBatchInstallDialog) {
                     AlertDialog(
                         onDismissRequest = { showBatchInstallDialog = false },
@@ -14110,15 +14333,35 @@ fun LibraryScreen(vm: MainViewModel) {
                                         if (state.spotifyLoggedIn) vm.syncSpotifyLibraryInBackground()
                                         else vm.openSpotifyLogin()
                                     },
+                                    enabled = !state.spotifySyncProgress.isSyncing,
                                     colors = ButtonDefaults.buttonColors(containerColor = SpotifyColors.GREEN, contentColor = Color.Black),
                                     shape = RoundedCornerShape(999.dp)
                                 ) {
-                                    Text(
-                                        text = if (state.spotifyLoggedIn) "Sync" else "Sign In",
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 12.sp
-                                    )
+                                    if (state.spotifySyncProgress.isSyncing) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(14.dp),
+                                            color = Color.Black,
+                                            strokeWidth = 2.dp
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("Syncing", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                    } else {
+                                        Text(
+                                            text = if (state.spotifyLoggedIn) "Sync" else "Sign In",
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 12.sp
+                                        )
+                                    }
                                 }
+                            }
+                            if (state.spotifySyncProgress.isSyncing && state.spotifySyncProgress.currentLabel.isNotBlank()) {
+                                Text(
+                                    text = state.spotifySyncProgress.currentLabel,
+                                    color = SpotifyColors.GREEN,
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                             if (state.spotifyLoggedIn) {
                                 TextButton(
@@ -14241,9 +14484,13 @@ fun LibraryScreen(vm: MainViewModel) {
                                     contentScale = ContentScale.Crop
                                 )
                                 Column(Modifier.weight(1f)) {
+                                    val matchingImported = importedSpotifyPlaylists.firstOrNull { imp ->
+                                        imp.id.endsWith("_${pl.id}") || imp.id == pl.id || imp.name.equals(pl.name, ignoreCase = true)
+                                    }
+                                    val displayCount = if (pl.trackCount > 0) pl.trackCount else (matchingImported?.songs?.size ?: 0)
                                     Text(pl.name, color = skin.foreground, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text(
-                                        "${pl.trackCount} tracks \u00B7 Spotify",
+                                        if (displayCount > 0) "$displayCount tracks \u00B7 Spotify" else "Tap to open \u00B7 Spotify",
                                         color = skin.foreground.copy(alpha = 0.7f),
                                         fontSize = 12.sp,
                                         style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")

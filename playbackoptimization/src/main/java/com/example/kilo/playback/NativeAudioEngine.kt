@@ -136,6 +136,13 @@ object NativeAudioEngine {
     ): Boolean
 
     @Suppress("UNUSED_PARAMETER")
+    external fun nativeWriteUpscaledFlacChunkPcm16(
+        handle: Long,
+        stereoPcm16: ShortArray,
+        numFrames: Int
+    ): Boolean
+
+    @Suppress("UNUSED_PARAMETER")
     external fun nativeFinishUpscaledFlac(handle: Long): Boolean
 
     @Suppress("UNUSED_PARAMETER")

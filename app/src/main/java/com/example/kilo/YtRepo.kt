@@ -483,6 +483,27 @@ object YtRepo {
         return HomeCatalogFetch(shelves.distinctBy { it.title to it.songs.map(SongItemClean::id) }, complete)
     }
 
+    /**
+     * Fetches YouTube Music's own personalized mixes (Mixed for you, Supermix, Discover Mix,
+     * New Release Mix, Replay Mix, Mood Mixes) from FEmusic_home + FEmusic_explore fallback.
+     */
+    fun fetchYoutubeMixes(): List<HomeShelf> {
+        val home = fetchHomeCatalog(maxPages = 4).shelves
+        val mixShelves = home.filter { shelf ->
+            val t = shelf.title.lowercase(Locale.ROOT)
+            t.contains("mix") || t.contains("made for you") || t.contains("supermix") ||
+                shelf.songs.any { it.playlistId.startsWith("RD") }
+        }.map { shelf ->
+            val mixItems = shelf.songs.filter { it.playlistId.isNotBlank() || it.videoId.isNotBlank() }
+            HomeShelf(shelf.title, mixItems, true)
+        }.filter { it.songs.isNotEmpty() }
+        if (mixShelves.isNotEmpty()) return mixShelves
+        return fetchOfficialPlaylistShelves(maxPages = 2).filter { shelf ->
+            val t = shelf.title.lowercase(Locale.ROOT)
+            t.contains("mix") || t.contains("mood") || t.contains("chart")
+        }
+    }
+
     /** Loads playlists saved in the signed-in listener's YouTube Music library. */
     fun fetchUserPlaylists(maxPages: Int = 8): List<SongItemClean> {
         if (!userAuthCookie.contains("SAPISID") && !userAuthCookie.contains("__Secure-3PAPISID")) return emptyList()

@@ -57,12 +57,41 @@ constexpr std::array<uint16_t, 256> makeCrc16Table() {
     return table;
 }
 
-constexpr auto kCrc16Table = makeCrc16Table();
+constexpr auto kCrc16Table0 = makeCrc16Table();
+
+constexpr std::array<std::array<uint16_t, 256>, 4> makeCrc16Slice4Tables() {
+    std::array<std::array<uint16_t, 256>, 4> t{};
+    t[0] = kCrc16Table0;
+    for (uint32_t i = 0; i < 256; ++i) {
+        uint16_t c1 = t[0][i];
+        t[1][i] = static_cast<uint16_t>((c1 << 8) ^ t[0][c1 >> 8]);
+        uint16_t c2 = t[1][i];
+        t[2][i] = static_cast<uint16_t>((c2 << 8) ^ t[0][c2 >> 8]);
+        uint16_t c3 = t[2][i];
+        t[3][i] = static_cast<uint16_t>((c3 << 8) ^ t[0][c3 >> 8]);
+    }
+    return t;
+}
+
+constexpr auto kCrc16Slice4 = makeCrc16Slice4Tables();
 
 uint16_t crc16(const uint8_t* data, size_t len) {
     uint16_t crc = 0;
-    for (size_t i = 0; i < len; ++i) {
-        crc = static_cast<uint16_t>((crc << 8) ^ kCrc16Table[((crc >> 8) ^ data[i]) & 0xFF]);
+    size_t i = 0;
+    while (i + 4 <= len) {
+        const uint16_t hi = static_cast<uint16_t>(crc >> 8);
+        const uint16_t lo = static_cast<uint16_t>(crc & 0xFF);
+        crc = static_cast<uint16_t>(
+            kCrc16Slice4[3][(hi ^ data[i]) & 0xFF] ^
+            kCrc16Slice4[2][(lo ^ data[i + 1]) & 0xFF] ^
+            kCrc16Slice4[1][data[i + 2]] ^
+            kCrc16Slice4[0][data[i + 3]]
+        );
+        i += 4;
+    }
+    while (i < len) {
+        crc = static_cast<uint16_t>((crc << 8) ^ kCrc16Table0[((crc >> 8) ^ data[i]) & 0xFF]);
+        ++i;
     }
     return crc;
 }
@@ -186,7 +215,7 @@ bool writeFlac24Bit96kHz(
         frameBuf.clear();
         frameBuf.push_back(0xFF);
         frameBuf.push_back(0xF8); // fixed blocksize sync
-        frameBuf.push_back(0x7D); // 16-bit (blocksize-1) + 16-bit sampleRate in 10Hz units
+        frameBuf.push_back(0x7E); // 16-bit (blocksize-1) + 16-bit sampleRate in 10Hz units (code 14 = 0xE)
         frameBuf.push_back(0x1C); // stereo independent + 24-bit
         writeUtf8Uint(frameBuf, frameIdx++);
         writeBe16(frameBuf, static_cast<uint16_t>(n - 1));
@@ -225,7 +254,7 @@ bool StreamingFlacWriter::open(
     frameIdx_ = 0;
     pending_.clear();
     pendingReadOffset_ = 0;
-    ioBuf_.resize(1048576);
+    ioBuf_.resize(2097152);
     file_.rdbuf()->pubsetbuf(ioBuf_.data(), static_cast<std::streamsize>(ioBuf_.size()));
     file_.open(outPath, std::ios::binary | std::ios::trunc);
     if (!file_.is_open()) return false;
@@ -241,9 +270,9 @@ bool StreamingFlacWriter::open(
     header.push_back('a');
     header.push_back('C');
 
-    // 1. STREAMINFO (34 bytes; totalSamples at byte offset 22 patched in close())
+    // 1. STREAMINFO (34 bytes; totalSamples at byte offset 18 patched in close())
     writeBlockHeader(header, false, 0, 34);
-    writeBe16(header, static_cast<uint16_t>(kBlockSize));
+    writeBe16(header, 16);
     writeBe16(header, static_cast<uint16_t>(kBlockSize));
     writeBe24(header, 0);
     writeBe24(header, 0);
@@ -310,7 +339,7 @@ bool StreamingFlacWriter::flushBlock(const float* interleavedStereo, int32_t n) 
 
     base[pos++] = 0xFF;
     base[pos++] = 0xF8;
-    base[pos++] = 0x7D;
+    base[pos++] = 0x7E; // 16-bit (blocksize-1) + 16-bit sampleRate in 10Hz units (code 14 = 0xE)
     base[pos++] = 0x1C;
     const uint32_t idx = frameIdx_++;
     if (idx < 0x80) {
@@ -340,8 +369,8 @@ bool StreamingFlacWriter::flushBlock(const float* interleavedStereo, int32_t n) 
     for (int chIdx = 0; chIdx < kChannels; ++chIdx) {
         base[pos++] = 0x02;
         const float* src = interleavedStereo + chIdx;
-        for (int32_t s = 0; s < n; ++s) {
-            const float f = std::clamp(src[s * 2], -1.0f, 1.0f);
+        for (int32_t s = 0; s < n; ++s, src += 2) {
+            const float f = (*src > 1.0f) ? 1.0f : ((*src < -1.0f) ? -1.0f : *src);
             const uint32_t u24 = static_cast<uint32_t>(static_cast<int32_t>(f * 8388607.0f)) & 0xFFFFFFU;
             base[pos++] = static_cast<uint8_t>(u24 >> 16);
             base[pos++] = static_cast<uint8_t>((u24 >> 8) & 0xFF);
@@ -359,10 +388,27 @@ bool StreamingFlacWriter::flushBlock(const float* interleavedStereo, int32_t n) 
 bool StreamingFlacWriter::writeFrames(const float* interleavedStereo, int32_t numFrames) {
     if (!open_ || !interleavedStereo || numFrames <= 0) return open_;
     static constexpr size_t kBlockSize = 4096;
-    if (pendingReadOffset_ > 0 && pendingReadOffset_ == pending_.size()) {
+    if (pendingReadOffset_ == pending_.size()) {
         pending_.clear();
         pendingReadOffset_ = 0;
-    } else if (pendingReadOffset_ > 32768) {
+        int32_t offsetFrames = 0;
+        while (numFrames - offsetFrames >= static_cast<int32_t>(kBlockSize)) {
+            if (!flushBlock(interleavedStereo + static_cast<size_t>(offsetFrames) * 2, static_cast<int32_t>(kBlockSize))) {
+                return false;
+            }
+            offsetFrames += static_cast<int32_t>(kBlockSize);
+        }
+        const int32_t rem = numFrames - offsetFrames;
+        if (rem > 0) {
+            pending_.insert(
+                pending_.end(),
+                interleavedStereo + static_cast<size_t>(offsetFrames) * 2,
+                interleavedStereo + static_cast<size_t>(numFrames) * 2
+            );
+        }
+        return true;
+    }
+    if (pendingReadOffset_ > 32768) {
         pending_.erase(pending_.begin(), pending_.begin() + static_cast<std::ptrdiff_t>(pendingReadOffset_));
         pendingReadOffset_ = 0;
     }

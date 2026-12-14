@@ -110,6 +110,7 @@ object AudioUpscalerManager {
         val usbConnected = applyUsbDacBitPerfect(context, isLosslessNative, sampleRateHz)
         val upscaling = _upscalerEnabled.value && !isLosslessNative
         runCatching {
+            com.example.kilo.playback.FatLlamaAudioProcessor.ensureNativeLoaded()
             NativeAudioEngine.nativeConfigureUpscaler(sampleRateHz, isLosslessNative, upscaling)
         }
         val sourceLabel = when {

@@ -117,7 +117,7 @@ class SpotifyArtistApi(private val graphqlClient: SpotifyGraphqlClient) {
 
     suspend fun artistTopTracks(
         artistId: String,
-        market: String = "US",
+        market: String = "from_token",
     ): Result<SpotifyTopTracksResponse> =
         runCatching {
             SpotifyGqlExecutor.authenticatedGet(

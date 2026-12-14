@@ -96,6 +96,12 @@ object MainThreadPlayerGateway {
         it.addMediaItem(index, item)
         PlaybackCommandLedger.recordQueueMutation(it, "phone", "add_media_item")
     }
+    fun replaceMediaItem(index: Int, item: MediaItem) = onPlayer {
+        if (index in 0 until it.mediaItemCount) {
+            it.replaceMediaItem(index, item)
+            PlaybackCommandLedger.recordQueueMutation(it, "phone", "replace_media_item")
+        }
+    }
     fun setMediaSource(source: MediaSource) = onPlayer {
         it.setMediaSource(source)
         PlaybackCommandLedger.recordQueueMutation(it, "phone", "set_media_source")

@@ -172,9 +172,39 @@ class SpotifySourceProvider(
             return@withContext authenticatedResult
         }
 
+        val cleanId = playlistId.removePrefix("spotify:playlist:")
         // Fallback: Try public embed endpoint (no auth required)
-        Log.d(TAG, "Authenticated fetch failed or empty, trying public embed fallback for playlist: $playlistId")
-        return@withContext fetchPublicSpotifyPlaylistTracks(playlistId, limit)
+        Log.d(TAG, "Authenticated fetch failed or empty, trying public embed fallback for playlist: $cleanId")
+        val embedTracks = fetchPublicSpotifyPlaylistTracks(cleanId, limit)
+        if (embedTracks.isNotEmpty()) {
+            return@withContext embedTracks
+        }
+
+        // Secondary fallback: SpotifyLinkImporter (__NEXT_DATA__ / embed JSON / open.spotify.com HTML)
+        Log.d(TAG, "Public embed fallback empty, trying SpotifyLinkImporter for playlist: $cleanId")
+        return@withContext runCatching {
+            val imported = SpotifyLinkImporter.fetch("https://open.spotify.com/playlist/$cleanId")
+                ?.playlists
+                ?.firstOrNull()
+                ?.tracks
+                .orEmpty()
+            imported.take(if (limit <= 0) Int.MAX_VALUE else limit).mapIndexed { idx, t ->
+                val rawId = t.spotifyId.takeIf { it.isNotBlank() } ?: "${cleanId}_$idx"
+                HybridTrack(
+                    canonicalId = "spotify:$rawId",
+                    rawId = rawId,
+                    sourceId = config.id,
+                    title = t.title,
+                    artist = t.artist,
+                    album = t.album,
+                    coverUrl = t.coverUrl,
+                    durationMs = t.durationMs,
+                    codecBadge = "Spotify • Hybrid",
+                    isLossless = false,
+                    isExplicit = false
+                )
+            }
+        }.getOrDefault(emptyList())
     }
 
     /**
@@ -665,32 +695,13 @@ class SpotifySourceProvider(
      */
     suspend fun fetchPlaylistDetails(playlistId: String, limit: Int = 100): Pair<SpotifyPlaylistSummary, List<HybridTrack>>? = withContext(Dispatchers.IO) {
         if (!config.enabled) return@withContext null
+        val cleanId = playlistId.removePrefix("spotify:playlist:")
         val playlistResult: SpotifyPlaylist? = runCatching {
-            SpotifyApiClient.getPlaylist(appContext, playlistId)
+            SpotifyApiClient.getPlaylist(appContext, cleanId)
         }.getOrNull()
 
         val tracksResult: List<HybridTrack> = runCatching {
-            SpotifyApiClient.getPlaylistTracks(appContext, playlistId, limit)?.mapNotNull { track ->
-                val artists = track.artists.map { it.name }.joinToString(", ")
-                val albumName = track.album?.name ?: ""
-                val coverUrl = track.album?.images?.firstOrNull()?.url ?: ""
-                val albumImages = track.album?.images ?: emptyList()
-                val bestImage = albumImages.maxByOrNull { it.width * it.height }?.url ?: coverUrl
-
-                HybridTrack(
-                    canonicalId = "spotify:${track.id}",
-                    rawId = track.id,
-                    sourceId = config.id,
-                    title = track.name,
-                    artist = artists,
-                    album = albumName,
-                    coverUrl = bestImage,
-                    durationMs = track.durationMs,
-                    codecBadge = "Spotify • Hybrid",
-                    isLossless = false,
-                    isExplicit = track.explicit
-                )
-            } ?: emptyList()
+            fetchPlaylistTracks(cleanId, limit)
         }.getOrNull() ?: emptyList()
 
         val result = playlistResult?.let { playlist: SpotifyPlaylist ->
@@ -698,10 +709,21 @@ class SpotifySourceProvider(
                 id = playlist.id,
                 name = playlist.name,
                 coverUrl = playlist.images.firstOrNull()?.url ?: "",
-                trackCount = playlist.trackCount,
+                trackCount = if (playlist.trackCount > 0) playlist.trackCount else tracksResult.size,
                 owner = playlist.owner?.displayName ?: "Unknown"
             )
             summary to tracksResult
+        } ?: if (tracksResult.isNotEmpty()) {
+            val summary = SpotifyPlaylistSummary(
+                id = cleanId,
+                name = "Spotify Playlist",
+                coverUrl = tracksResult.firstOrNull()?.coverUrl.orEmpty(),
+                trackCount = tracksResult.size,
+                owner = "Spotify"
+            )
+            summary to tracksResult
+        } else {
+            null
         }
         result
     }

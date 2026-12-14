@@ -92,7 +92,7 @@ object SpotifyApiClient {
                     put("offset", currentOffset)
                 }
                 val root = graphqlQuery(context, "fetchLibraryTracks", vars)
-                    ?: return@withContext if (collected.isEmpty()) null else collected
+                    ?: break
                 val dataRoot = root.optJSONObject("data")
                 val meObj = dataRoot?.optJSONObject("me")
                 val tracksObj = meObj?.optJSONObject("library")?.optJSONObject("tracks")
@@ -106,16 +106,25 @@ object SpotifyApiClient {
                 currentOffset += items.length()
                 if (items.length() < pageSize || currentOffset >= totalCount) break
             }
-            return@withContext collected
+            if (collected.isNotEmpty()) return@withContext collected
         }
         val useToken = token ?: HybridSourceRegistry.ensureValidSpotifyWebToken(context)
             ?: return@withContext null
 
-        val url = "$API_BASE/me/tracks?limit=$limit&offset=$offset"
-        makeGetRequest(url, useToken)?.let { json ->
-            val items = json.optJSONArray("items")
-            return@withContext parseSavedTrackArray(items)
+        val collected = mutableListOf<SpotifyTrack>()
+        val pageSize = 50
+        val maxTracks = if (limit <= 50) 2000 else limit
+        var nextUrl: String? = "$API_BASE/me/tracks?limit=$pageSize&offset=$offset"
+        while (nextUrl != null && collected.size < maxTracks) {
+            val json = makeGetRequest(nextUrl, useToken) ?: break
+            val items = json.optJSONArray("items") ?: break
+            if (items.length() == 0) break
+            collected.addAll(parseSavedTrackArray(items) ?: emptyList())
+            val total = json.optInt("total", Int.MAX_VALUE)
+            nextUrl = json.optString("next").takeIf { it.isNotBlank() && it != "null" }
+            if (collected.size >= total) break
         }
+        return@withContext if (collected.isNotEmpty()) collected.take(maxTracks) else null
     }
 
     suspend fun getUserPlaylists(context: Context, limit: Int = 50, offset: Int = 0, token: String? = null): List<SpotifyPlaylist>? = withContext(Dispatchers.IO) {
@@ -152,7 +161,25 @@ object SpotifyApiClient {
                 currentOffset += items.length()
                 if (items.length() < pageSize || currentOffset >= totalCount || collected.size >= maxOf(limit, 500)) break
             }
-            return@withContext collected
+            if (collected.isNotEmpty()) {
+                if (collected.any { it.trackCount <= 0 }) {
+                    val enrichToken = token ?: HybridSourceRegistry.ensureValidSpotifyWebToken(context)
+                    if (!enrichToken.isNullOrBlank()) {
+                        runCatching {
+                            val restUrl = "$API_BASE/me/playlists?limit=50&offset=0"
+                            val restList = makeGetRequest(restUrl, enrichToken)?.optJSONArray("items")?.let { parsePlaylistArray(it) }.orEmpty()
+                            if (restList.isNotEmpty()) {
+                                val countById = restList.associate { it.id to it.trackCount }
+                                return@withContext collected.map { pl ->
+                                    val c = countById[pl.id] ?: pl.trackCount
+                                    if (c > 0 && pl.trackCount <= 0) pl.copy(trackCount = c) else pl
+                                }
+                            }
+                        }
+                    }
+                }
+                return@withContext collected
+            }
         }
         val useToken = token ?: HybridSourceRegistry.ensureValidSpotifyWebToken(context)
             ?: return@withContext null
@@ -258,16 +285,26 @@ object SpotifyApiClient {
                 currentOffset += items.length()
                 if (items.length() < pageSize || currentOffset >= totalCount) break
             }
-            return@withContext collected
+            if (collected.isNotEmpty()) return@withContext collected
         }
         val useToken = token ?: HybridSourceRegistry.ensureValidSpotifyWebToken(context)
             ?: return@withContext null
 
-        val url = "$API_BASE/playlists/$playlistId/tracks?limit=${limit.coerceIn(1, 100)}&offset=$offset"
-        makeGetRequest(url, useToken)?.let { json ->
-            val items = json.optJSONArray("items")
-            return@withContext parsePlaylistTrackArray(items)
+        val cleanId = playlistId.removePrefix("spotify:playlist:")
+        val collected = mutableListOf<SpotifyTrack>()
+        val pageSize = 100
+        val maxItems = if (limit <= 0) Int.MAX_VALUE else limit
+        var nextUrl: String? = "$API_BASE/playlists/$cleanId/tracks?limit=${minOf(pageSize, maxItems)}&offset=$offset"
+        while (nextUrl != null && collected.size < maxItems) {
+            val json = makeGetRequest(nextUrl, useToken) ?: break
+            val items = json.optJSONArray("items") ?: break
+            if (items.length() == 0) break
+            collected.addAll(parsePlaylistTrackArray(items) ?: emptyList())
+            val total = json.optInt("total", Int.MAX_VALUE)
+            nextUrl = json.optString("next").takeIf { it.isNotBlank() && it != "null" }
+            if (collected.size >= total) break
         }
+        return@withContext collected.take(maxItems)
     }
 
     suspend fun getPlaylist(context: Context, playlistId: String): SpotifyPlaylist? = withContext(Dispatchers.IO) {
@@ -675,7 +712,14 @@ object SpotifyApiClient {
             if (id.isBlank() || name.isBlank()) continue
             val images = parsePathfinderImages(data.optJSONObject("images")?.optJSONArray("items")?.optJSONObject(0))
             val ownerName = data.optJSONObject("ownerV2")?.optJSONObject("data")?.optString("name").orEmpty()
-            out += SpotifyPlaylist(id = id, uri = uri, name = name, description = data.optString("description"), images = images, trackCount = data.optJSONObject("content")?.optInt("totalCount", 0) ?: 0, owner = if (ownerName.isNotBlank()) SpotifyUser("", "", ownerName) else null, isPublic = true)
+            val resolvedCount = listOf(
+                data.optJSONObject("content")?.optInt("totalCount", 0) ?: 0,
+                data.optJSONObject("tracks")?.optInt("totalCount", 0) ?: 0,
+                data.optJSONObject("tracks")?.optInt("total", 0) ?: 0,
+                data.optInt("totalCount", 0),
+                data.optInt("numberOfItems", 0)
+            ).firstOrNull { it > 0 } ?: 0
+            out += SpotifyPlaylist(id = id, uri = uri, name = name, description = data.optString("description"), images = images, trackCount = resolvedCount, owner = if (ownerName.isNotBlank()) SpotifyUser("", "", ownerName) else null, isPublic = true)
         }
         return out
     }
@@ -726,39 +770,57 @@ object SpotifyApiClient {
     }
 
     private fun makeGetRequest(url: String, token: String): JSONObject? {
-        try {
-            val conn = URL(url).openConnection() as HttpURLConnection
-            conn.requestMethod = "GET"
-            conn.connectTimeout = 5000
-            conn.readTimeout = 10000
-            conn.setRequestProperty("Authorization", "Bearer $token")
-            conn.setRequestProperty("Accept", "application/json")
-            conn.setRequestProperty("App-Platform", "WebPlayer")
-            conn.setRequestProperty("Origin", "https://open.spotify.com")
-            conn.setRequestProperty("Referer", "https://open.spotify.com/")
-            conn.setRequestProperty(
-                "User-Agent",
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
-            )
-
-            val responseCode = conn.responseCode
-            val responseText = if (responseCode in 200..299) {
-                conn.inputStream.bufferedReader().readText()
-            } else {
-                conn.errorStream?.bufferedReader()?.readText() ?: ""
+        var backoffMs = 800L
+        for (attempt in 0..3) {
+            var conn: HttpURLConnection? = null
+            try {
+                conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 6000
+                    readTimeout = 12000
+                    setRequestProperty("Authorization", "Bearer $token")
+                    setRequestProperty("Accept", "application/json")
+                    setRequestProperty("Accept-Language", java.util.Locale.getDefault().toLanguageTag())
+                    setRequestProperty("App-Platform", "WebPlayer")
+                    setRequestProperty("Origin", "https://open.spotify.com")
+                    setRequestProperty("Referer", "https://open.spotify.com/")
+                    setRequestProperty(
+                        "User-Agent",
+                        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+                    )
+                }
+                val responseCode = conn.responseCode
+                if (responseCode == 429 || responseCode in 500..599) {
+                    val retryAfterSec = conn.getHeaderField("Retry-After")?.toLongOrNull()
+                    val waitMs = (retryAfterSec?.times(1000L) ?: backoffMs).coerceIn(500L, 15_000L)
+                    Log.w(TAG, "Spotify API $responseCode on $url; backing off ${waitMs}ms (attempt=${attempt + 1})")
+                    conn.disconnect()
+                    Thread.sleep(waitMs)
+                    backoffMs = (backoffMs * 2).coerceAtMost(8000L)
+                    continue
+                }
+                val responseText = if (responseCode in 200..299) {
+                    conn.inputStream.bufferedReader().readText()
+                } else {
+                    conn.errorStream?.bufferedReader()?.readText() ?: ""
+                }
+                Log.d(TAG, "Spotify API GET $url -> $responseCode")
+                if (responseCode !in 200..299) {
+                    Log.w(TAG, "GET $url failed: $responseCode - ${responseText.take(500)}")
+                    return null
+                }
+                return JSONObject(responseText)
+            } catch (e: Exception) {
+                Log.w(TAG, "GET $url attempt=${attempt + 1} error: ${e.message}")
+                if (attempt < 3) {
+                    runCatching { Thread.sleep(backoffMs) }
+                    backoffMs = (backoffMs * 2).coerceAtMost(8000L)
+                }
+            } finally {
+                runCatching { conn?.disconnect() }
             }
-
-            Log.d(TAG, "Spotify API GET $url -> $responseCode")
-            if (responseCode !in 200..299) {
-                Log.w(TAG, "GET $url failed: $responseCode - ${responseText.take(500)}")
-                return null
-            }
-
-            return JSONObject(responseText)
-        } catch (e: Exception) {
-            Log.e(TAG, "GET $url error", e)
-            return null
         }
+        return null
     }
 
     // Parsing functions

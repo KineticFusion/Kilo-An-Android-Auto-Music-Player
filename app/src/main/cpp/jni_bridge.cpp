@@ -245,6 +245,7 @@ namespace {
 struct FlacStreamSession {
     FatLlamaUpscaler upscaler;
     kilo_flac::StreamingFlacWriter writer;
+    std::vector<float> scratchIn;
     std::vector<float> scratch2x;
 };
 } // namespace
@@ -308,6 +309,32 @@ Java_com_example_kilo_playback_NativeAudioEngine_nativeWriteUpscaledFlacChunk(
     }
     session->upscaler.upscaleBuffer2x(inPtr, numFrames, session->scratch2x.data());
     env->ReleaseFloatArrayElements(stereoPcm, inPtr, JNI_ABORT);
+    return session->writer.writeFrames(session->scratch2x.data(), numFrames * 2) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_example_kilo_playback_NativeAudioEngine_nativeWriteUpscaledFlacChunkPcm16(
+        JNIEnv* env, jclass clazz,
+        jlong handle, jshortArray stereoPcm16, jint numFrames) {
+    auto* session = reinterpret_cast<FlacStreamSession*>(handle);
+    if (!session || !stereoPcm16 || numFrames <= 0) return JNI_FALSE;
+    const size_t inSamples = static_cast<size_t>(numFrames) * 2;
+    if (session->scratchIn.size() < inSamples) {
+        session->scratchIn.resize(inSamples);
+    }
+    const size_t outFloats = static_cast<size_t>(numFrames) * 4;
+    if (session->scratch2x.size() < outFloats) {
+        session->scratch2x.resize(outFloats);
+    }
+    jshort* inPtr = env->GetShortArrayElements(stereoPcm16, nullptr);
+    if (!inPtr) return JNI_FALSE;
+    float* dst = session->scratchIn.data();
+    constexpr float kInvScale = 1.0f / 32768.0f;
+    for (size_t i = 0; i < inSamples; ++i) {
+        dst[i] = static_cast<float>(inPtr[i]) * kInvScale;
+    }
+    env->ReleaseShortArrayElements(stereoPcm16, inPtr, JNI_ABORT);
+    session->upscaler.upscaleBuffer2x(dst, numFrames, session->scratch2x.data());
     return session->writer.writeFrames(session->scratch2x.data(), numFrames * 2) ? JNI_TRUE : JNI_FALSE;
 }
 

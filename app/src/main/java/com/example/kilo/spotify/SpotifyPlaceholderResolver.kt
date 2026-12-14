@@ -30,7 +30,13 @@ object SpotifyPlaceholderResolver {
 
     fun init(context: Context) {
         if (appContext == null) {
-            appContext = context.applicationContext
+            val app = context.applicationContext
+            appContext = app
+            val prefs = app.getSharedPreferences(PREFS_OVERRIDES, Context.MODE_PRIVATE)
+            if (!prefs.getBoolean("spotify_overrides_v2_cleared", false)) {
+                prefs.edit().clear().putBoolean("spotify_overrides_v2_cleared", true).apply()
+                resolvedMemoryCache.clear()
+            }
         }
     }
 
@@ -133,18 +139,10 @@ object SpotifyPlaceholderResolver {
                     spotifyId = spId
                 )
                 val outcome = runCatching { SpotifyTrackMatcher.matchTrack(importTrack) }.getOrNull()
-                val candidateId = when (outcome) {
-                    is SpotifyMatchOutcome.Matched -> outcome.song.videoId
-                    is SpotifyMatchOutcome.NeedsLook -> outcome.candidates.firstOrNull()?.first?.videoId
+                when (outcome) {
+                    is SpotifyMatchOutcome.Matched -> outcome.song.videoId.takeIf { !isNonYouTubeId(it) }
                     else -> null
-                }?.takeIf { !isNonYouTubeId(it) }
-
-                candidateId ?: runCatching {
-                    val q = listOf(title, artist.substringBefore(",").substringBefore("&").trim())
-                        .filter { it.isNotBlank() }
-                        .joinToString(" ")
-                    YtRepo.searchSongs(q).firstOrNull { !isNonYouTubeId(it.videoId) }?.videoId
-                }.getOrNull()
+                }
             } else {
                 null
             }
