@@ -32,6 +32,6 @@ dependencies {
     api(libs.androidx.room.compiler)
     api(libs.kotlinx.serialization.json)
     api("androidx.compose.material:material-icons-extended")
-    api("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.1")
-    api("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.1")
+    api("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
+    api("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
 }
