@@ -357,7 +357,7 @@ class SpotifyPlaylistQueryApi(private val graphqlClient: SpotifyGraphqlClient) {
 
     suspend fun searchPlaylists(query: String, limit: Int = 20, offset: Int = 0): Result<SpotifyPaging<SpotifyPlaylist>> =
         runCatching {
-            val encodedQuery = query.replace(" ", "%20")
+            val encodedQuery = java.net.URLEncoder.encode(query, "UTF-8")
             SpotifyGqlExecutor.authenticatedGet(
                 "search?q=$encodedQuery&type=playlist&limit=$limit&offset=$offset",
                 SpotifyPaging.serializer(SpotifyPlaylist.serializer()),

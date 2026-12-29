@@ -404,6 +404,7 @@ _state.value = _state.value.copy(crossfadeDurationMs = prefs.getLong(key, Crossf
 
 private var searchJob: Job? = null
 private var youtubePlaylistSearchJob: Job? = null
+private var spotifyPlaylistSearchJob: Job? = null
 private var playJob: Job? = null
 /** Current track load request; avoids repeated taps restarting the same resolver work. */
 private var pendingPlaybackTrackId: String? = null
@@ -2380,6 +2381,7 @@ isSearching = cleanQuery.isNotBlank()
 )
 searchJob?.cancel()
 youtubePlaylistSearchJob?.cancel()
+spotifyPlaylistSearchJob?.cancel()
 if (cleanQuery.isBlank()) {
 _state.value = _state.value.copy(isSearching = false)
 return
@@ -2399,7 +2401,7 @@ isSearchingYouTubePlaylists = false
 } else null
 
 // Search Spotify playlists if enabled and logged in
-val spotifyPlaylistSearchJob = if (includeSpotify && _state.value.spotifyLoggedIn) viewModelScope.launch(Dispatchers.IO) {
+spotifyPlaylistSearchJob = if (includeSpotify && _state.value.spotifyLoggedIn) viewModelScope.launch(Dispatchers.IO) {
 val config = ConfiguredSource(
 id = HybridSourceRegistry.SOURCE_ID_SPOTIFY,
 name = "Spotify",
@@ -2408,7 +2410,9 @@ enabled = true,
 priority = 0
 )
 val provider = SpotifySourceProvider(getApplication<Application>(), config)
-val spotifyPlaylists = runCatching { provider.searchPlaylists(cleanQuery, 20) }.getOrDefault(emptyList())
+val spotifyPlaylists = runCatching { provider.searchPlaylists(cleanQuery, 20) }
+    .onFailure { err -> Log.w("VybeVM", "Spotify playlist search failed for '$cleanQuery'", err) }
+    .getOrDefault(emptyList())
 withContext(Dispatchers.Main.immediate) {
 if (_state.value.searchQuery.trim() == cleanQuery) {
 _state.value = _state.value.copy(

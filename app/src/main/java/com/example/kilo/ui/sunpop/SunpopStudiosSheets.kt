@@ -311,10 +311,40 @@ fun SunpopPlayerStylePickerSheet(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text("Player Style Studio", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = palette.ink)
-            Text("Switch live with zero restart or keep Classic Pro", fontSize = 12.sp, color = palette.mutedInk)
+            Text("Choose one deck mode — every option stays in Sunpop", fontSize = 12.sp, color = palette.mutedInk)
+
+            val customRecipe by PlayerRecipeManager.recipe.collectAsState()
+            val themeMatchActive = recipe.useThemeMatchedPlayer && !customRecipe.active
+            SunpopGlassSurface(
+                palette = palette,
+                shape = RoundedCornerShape(16.dp),
+                shadowElevation = if (themeMatchActive) 8.dp else 2.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(
+                        if (themeMatchActive) 2.dp else 1.dp,
+                        if (themeMatchActive) palette.ctaFill else palette.rimBottom,
+                        RoundedCornerShape(16.dp)
+                    )
+                    .clickable { PlayerStyleManager.enableThemeMatched(context) }
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Match Active Theme (Recommended)", fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, color = palette.ink)
+                        Text("${palette.spec.number} · ${palette.spec.playerDeckName}", fontSize = 11.sp, color = palette.mutedInk)
+                    }
+                    if (themeMatchActive) {
+                        SunpopSparkBadge(label = "ACTIVE", palette = palette)
+                    }
+                }
+            }
 
             SunpopPlayerStyleId.entries.forEach { style ->
-                val selected = recipe.styleId == style
+                val selected = !recipe.useThemeMatchedPlayer && !customRecipe.active && recipe.styleId == style
                 SunpopGlassSurface(
                     palette = palette,
                     shape = RoundedCornerShape(16.dp),

@@ -899,7 +899,7 @@
     <div class="container">
       <a href="#releases" class="pill-badge">
         <span class="pill-dot"></span>
-        <span id="hero-version">v3.9.0 &middot; Direct APK</span>
+        <span id="hero-version">v3.9.1 &middot; Direct APK</span>
       </a>
 
       <h1>Spotify &amp; YouTube Music.<br /><span>Built for phone &amp; car.</span></h1>
@@ -1113,7 +1113,7 @@
       <div class="release-box">
         <div class="release-top">
           <div class="release-meta">
-            <span class="version-chip" id="rel-tag">v3.9.0</span>
+            <span class="version-chip" id="rel-tag">v3.9.1</span>
             <strong id="rel-title">KILO — Latest Signed Release</strong>
             <span id="rel-date" style="color: var(--muted); font-size: 0.84rem;"></span>
           </div>
@@ -1456,12 +1456,11 @@
       }
 
       const fallbackNotes =
-        '### KILO v3.9.0 — Sunpop Remodel & Split-Plane Engine\n' +
-        '- **15 Official Sunpop Themes & Inverted Orbit Layout:** Thumb-first reverse hierarchy with expandable Spine Rail (`Home · Explore · Library · You`), fanned `01–06` Mix Deck, **Spark (4+1)** Discovery Bento, merged **Now Spinning** stage, and bottom Floor Omnibox.\n' +
-        '- **Scrollable Media-App Home & Quick Tools:** Jump Back In, Top Picks `01–08` poster row, Artists in Rotation, Keep Exploring cartridges, and 2×3 Quick Tools tray.\n' +
-        '- **Sunpop Player Styles & Restored ⋮ Menu:** 5 signature Sunpop player styles, 15 theme-matched decks, Sunpop Lyrics, Sing Mode, and classic three-dot song actions everywhere.\n' +
-        '- **Split-Plane Engine & Crystal-Clear Car Audio:** Media3 `1.11.2` + Oboe `1.11.2` (16 KB ELF aligned), canonical `kilo://track/{id}` URIs, bit-accurate transparent default playback, and 15 official Sunpop Android Auto themes.\n' +
-        '- **Layout-Aware Navigation Tour:** Fast `175 ms` spotlight tour that adapts dynamically to `Inverted Orbit`, `Classic Sunpop`, or `Original KILO`.';
+        '### KILO v3.9.1 — Stability, Player Studio & Bar-Phone Polish\n' +
+        '- **Player Studio Fixed:** Every option now stays cleanly in Sunpop (never drops back to old v3.8.1 player); added clear **Match Active Theme** card & unambiguous `ACTIVE` badge.\n' +
+        '- **Spotify Playlist Search Fixed:** Cancelled stale `spotifyPlaylistSearchJob`, fixed query URL encoding, added `spotifyPlaylistSearchResults` to `hasPlaylistResults`, and fixed premature empty states.\n' +
+        '- **Bar-Phone (`360–440 dp`) Responsiveness:** Wired `rememberSunpopAdaptiveMetrics()` across the fanned Mix Deck, Jump Back In, Top Picks, Artists, and Now Spinning stage.\n' +
+        '- **Full Sunpop Settings & Layout-Aware Tour:** All 10 settings panels, global expandable Spine Rail, and 3-layout dynamic tour.';
 
       function applyRelease(release, stars) {
         if (typeof stars === 'number') {

@@ -14,7 +14,7 @@ enum class SunpopPlayerStyleId(val label: String, val subtitle: String) {
     VINYL_DECK("Vinyl Deck", "Analog Turntable & 33/45 RPM"),
     EDITORIAL_POSTER("Editorial Poster", "Magazine Display & Living Lyrics"),
     DRIVE_FOCUS("Drive Focus", "Oversized 72dp One-Thumb Car Deck"),
-    CLASSIC_STUDIO("Classic Studio", "Full v3.8.1 Pro Player Controls")
+    CLASSIC_STUDIO("Sunpop Clean", "Minimal Sunpop Controls & Fast Focus")
 }
 
 enum class ArtworkShapeOption(val label: String) {
@@ -41,7 +41,7 @@ data class DeckRecipeConfig(
 )
 
 object PlayerStyleManager {
-    private const val PREFS = "kilo_player_style_v2"
+    private const val PREFS = "kilo_player_style_v3"
     private const val KEY_STYLE = "style_id"
     private const val KEY_ART = "art_shape"
     private const val KEY_SEEK = "seek_style"
@@ -87,12 +87,25 @@ object PlayerStyleManager {
     }
 
     fun selectStyle(context: Context, styleId: SunpopPlayerStyleId) {
+        // Keep user inside the Sunpop player deck so Player Studio never drops back to the old v3.8.1 UI.
+        PlayerRecipeManager.update(context, PlayerRecipeManager.recipe.value.copy(active = false))
         update(
             context,
             _recipe.value.copy(
                 styleId = styleId,
-                useSunpopOverlay = styleId != SunpopPlayerStyleId.CLASSIC_STUDIO,
+                useSunpopOverlay = true,
                 useThemeMatchedPlayer = false
+            )
+        )
+    }
+
+    fun enableThemeMatched(context: Context) {
+        PlayerRecipeManager.update(context, PlayerRecipeManager.recipe.value.copy(active = false))
+        update(
+            context,
+            _recipe.value.copy(
+                useSunpopOverlay = true,
+                useThemeMatchedPlayer = true
             )
         )
     }

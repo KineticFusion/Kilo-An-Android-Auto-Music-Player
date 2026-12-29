@@ -3273,7 +3273,7 @@ private fun DriveRecapHomeCard(
 fun FreshFriendlyHomeScreen(vm: MainViewModel) {
     val state by vm.state.collectAsState()
     val skin = state.activeSkin
-    val accent = skin.highlight
+    val accent = LocalSunpopPalette.current.ctaFill
     var showTripBuilderDialog by remember { mutableStateOf(false) }
     var tripBuilderMood by remember { mutableStateOf("Road Trip") }
     var tripBuilderDurationHours by remember { mutableIntStateOf(1) }
@@ -3967,7 +3967,7 @@ private fun PrimaryWaveCard(song: SongItemClean, skin: SkinTheme, onClick: () ->
 private fun LegacyFreshFriendlyHomeScreen(vm: MainViewModel) {
     val state by vm.state.collectAsState()
     val skin = state.activeSkin
-    val accent = skin.highlight
+    val accent = LocalSunpopPalette.current.ctaFill
 
     LazyColumn(
         modifier = Modifier
@@ -7199,7 +7199,7 @@ fun BitChordNavigationRail(
 private fun PersonalizedHomeScreen(vm: MainViewModel) {
     val state by vm.state.collectAsState()
     val skin = state.activeSkin
-    val accent = skin.highlight
+    val accent = LocalSunpopPalette.current.ctaFill
     var showTripBuilder by remember { mutableStateOf(false) }
     var tripMood by remember { mutableStateOf("Road Trip") }
     var tripHours by remember { mutableIntStateOf(1) }
@@ -8573,7 +8573,7 @@ private fun PlaylistQuickCard(
 private fun YouScreen(vm: MainViewModel) {
     val state by vm.state.collectAsState()
     val skin = state.activeSkin
-    val accent = skin.highlight
+    val accent = LocalSunpopPalette.current.ctaFill
     val dna = state.soundDna
     val likedCount = Favorites.songs().size
     val recentCount = remember(state.activeSong.id) { SessionStore.recentSongs().size }
@@ -8779,7 +8779,7 @@ private fun YouScreen(vm: MainViewModel) {
 private fun SourcesScreen(vm: MainViewModel) {
     val state by vm.state.collectAsState()
     val skin = state.activeSkin
-    val accent = skin.highlight
+    val accent = LocalSunpopPalette.current.ctaFill
     var provider by remember(state.losslessSourceProvider) { mutableStateOf(state.losslessSourceProvider) }
     var sourceUrl by remember(state.losslessSourceUrl) { mutableStateOf(state.losslessSourceUrl) }
     var sourceToken by remember { mutableStateOf("") }
@@ -9106,7 +9106,7 @@ private fun SourcesScreen(vm: MainViewModel) {
 private fun SpotifyWebViewScreen(vm: MainViewModel) {
     val state by vm.state.collectAsState()
     val skin = state.activeSkin
-    val accent = skin.highlight
+    val accent = LocalSunpopPalette.current.ctaFill
     val context = LocalContext.current
     val bridgeController = rememberSpotifyBridgeController()
     val playbackController = remember { SpotifyPlaybackController(context, bridgeController) }
@@ -9244,7 +9244,7 @@ private fun SpotifyWebViewScreen(vm: MainViewModel) {
 private fun SpotifyAlbumDetailScreen(vm: MainViewModel) {
     val state by vm.state.collectAsState()
     val skin = state.activeSkin
-    val accent = skin.highlight
+    val accent = LocalSunpopPalette.current.ctaFill
     val album = state.selectedSpotifyAlbum
     var albumTracks by remember { mutableStateOf<List<HybridTrack>>(emptyList()) }
     var loadingTracks by remember { mutableStateOf(true) }
@@ -9394,7 +9394,7 @@ private fun SpotifyAlbumDetailScreen(vm: MainViewModel) {
 private fun SpotifyPlaylistDetailScreen(vm: MainViewModel) {
     val state by vm.state.collectAsState()
     val skin = state.activeSkin
-    val accent = skin.highlight
+    val accent = LocalSunpopPalette.current.ctaFill
     val playlist = state.selectedSpotifyPlaylist
     var playlistTracks by remember { mutableStateOf<List<HybridTrack>>(emptyList()) }
     var loadingTracks by remember { mutableStateOf(true) }
@@ -10209,7 +10209,7 @@ private fun YouStatCard(title: String, value: String, accent: Color, skin: SkinT
 private fun KiloBrowseScreen(vm: MainViewModel) {
     val state by vm.state.collectAsState()
     val skin = state.activeSkin
-    val accent = skin.highlight
+    val accent = LocalSunpopPalette.current.ctaFill
     val adaptiveProfile = LocalAdaptiveLayoutProfile.current
     val browseGutter = (adaptiveProfile?.screen?.horizontalPaddingDp ?: 18).dp
     val browseWidth = adaptiveProfile?.window?.widthDp ?: LocalConfiguration.current.screenWidthDp
@@ -10789,7 +10789,7 @@ private fun KiloBrowseScreen(vm: MainViewModel) {
 private fun OfficialPlaylistsScreen(vm: MainViewModel) {
     val state by vm.state.collectAsState()
     val skin = state.activeSkin
-    val accent = skin.highlight
+    val accent = LocalSunpopPalette.current.ctaFill
     LaunchedEffect(vm) { vm.loadOfficialPlaylists() }
 
     Column(Modifier.fillMaxSize()) {
@@ -10865,7 +10865,7 @@ private fun OfficialPlaylistsScreen(vm: MainViewModel) {
 private fun ArtistsBrowseScreen(vm: MainViewModel) {
     val state by vm.state.collectAsState()
     val skin = state.activeSkin
-    val accent = skin.highlight
+    val accent = LocalSunpopPalette.current.ctaFill
     var query by remember { mutableStateOf("") }
     val followedArtists = state.listenerProfile.followedArtists
         .map(String::trim).filter(String::isNotBlank).distinctBy { it.lowercase(Locale.ROOT) }
@@ -10977,7 +10977,7 @@ private fun ArtistsBrowseScreen(vm: MainViewModel) {
 private fun BrowseCategoryResultsScreen(vm: MainViewModel) {
     val state by vm.state.collectAsState()
     val skin = state.activeSkin
-    val accent = skin.highlight
+    val accent = LocalSunpopPalette.current.ctaFill
     val title = state.browseCategoryTitle
     val kind = state.browseCategoryKind
     val songs = state.browseCategorySongs
@@ -12425,7 +12425,7 @@ fun AppAppearanceScreen(vm: MainViewModel) {
 private fun LegacyUnusedAppAppearancePreviewStub(vm: MainViewModel) {
     val state by vm.state.collectAsState()
     val skin = state.activeSkin
-    val accent = skin.highlight
+    val accent = LocalSunpopPalette.current.ctaFill
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 12.dp)) {
         Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { vm.handleSystemBack() }) {
@@ -13423,7 +13423,7 @@ fun SettingsRowItem(
 fun ExploreScreen(vm: MainViewModel) {
     val state by vm.state.collectAsState()
     val skin = state.activeSkin
-    val accent = skin.highlight
+    val accent = LocalSunpopPalette.current.ctaFill
     val moodTags = state.listenerProfile.favoriteMoods.toList().ifEmpty {
         listOf("Night Drive", "Workout", "Focus", "Relax", "Happy", "Road Trip", "Gaming", "Coffee Vibes")
     }
@@ -13544,7 +13544,7 @@ private fun BrowseCategoryTags(
 fun SearchScreen(vm: MainViewModel) {
     val state by vm.state.collectAsState()
     val skin = state.activeSkin
-    val accent = skin.highlight
+    val accent = LocalSunpopPalette.current.ctaFill
     var selectedSearchTab by remember { mutableIntStateOf(0) }
 
     val context = LocalContext.current
@@ -13566,7 +13566,8 @@ fun SearchScreen(vm: MainViewModel) {
     val communityPlaylistResults = state.communityPlaylistResults
     val youtubeSearchPlaylistResults = state.youtubeSearchPlaylistResults
     val hasPlaylistResults = savedPlaylistResults.isNotEmpty() || youtubePlaylistResults.isNotEmpty() ||
-        youtubeSearchPlaylistResults.isNotEmpty() || communityPlaylistResults.isNotEmpty()
+        youtubeSearchPlaylistResults.isNotEmpty() || communityPlaylistResults.isNotEmpty() ||
+        state.spotifyPlaylistSearchResults.isNotEmpty()
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -13581,9 +13582,9 @@ fun SearchScreen(vm: MainViewModel) {
         ) {
             Text(
                 when (skin.layoutFamily) { 0 -> "Find your frequency"; 1 -> "Search"; 2 -> "Search YouTube Music"; 3 -> "What do you want to hear?"; else -> "Search the sound" },
-                color = skin.foreground,
-                fontSize = if (skin.layoutFamily == 3) 30.sp else 27.sp,
-                fontWeight = FontWeight.ExtraBold,
+                color = LocalSunpopPalette.current.ink,
+                fontSize = if (skin.layoutFamily == 3) 26.sp else 24.sp,
+                fontWeight = FontWeight.Black,
                 modifier = Modifier.weight(1f)
             )
             OutlinedButton(
@@ -13943,10 +13944,17 @@ fun SearchScreen(vm: MainViewModel) {
             }
         } else if (selectedSearchTab == 4) {
             // Spotify Playlists tab
-            if (state.searchQuery.isNotBlank() && !state.isSearching && state.spotifyPlaylistSearchResults.isEmpty()) {
-                item { Text("No Spotify playlists found for this search.", color = skin.foreground.copy(alpha = 0.62f), modifier = Modifier.padding(horizontal = 24.dp, vertical = 20.dp)) }
+            if (state.searchQuery.isNotBlank() && !state.isSearching && !state.isSearchingSpotifyPlaylists && state.spotifyPlaylistSearchResults.isEmpty()) {
+                item {
+                    val msg = if (!state.spotifyLoggedIn) {
+                        "Connect Spotify in You → Sources to search Spotify playlists."
+                    } else {
+                        "No Spotify playlists found for this search."
+                    }
+                    Text(msg, color = LocalSunpopPalette.current.mutedInk, modifier = Modifier.padding(horizontal = 24.dp, vertical = 20.dp))
+                }
             }
-            if (state.isSearching && state.spotifyPlaylistSearchResults.isEmpty()) {
+            if ((state.isSearching || state.isSearchingSpotifyPlaylists) && state.spotifyPlaylistSearchResults.isEmpty()) {
                 item {
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 20.dp),
@@ -13954,7 +13962,7 @@ fun SearchScreen(vm: MainViewModel) {
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         CircularProgressIndicator(color = accent, modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                        Text("Searching Spotify playlists…", color = skin.foreground.copy(alpha = 0.72f), fontSize = 13.sp)
+                        Text("Searching Spotify playlists…", color = LocalSunpopPalette.current.mutedInk, fontSize = 13.sp)
                     }
                 }
             }
@@ -14136,7 +14144,7 @@ private fun PlaylistDetailScreen(vm: MainViewModel) {
     val state by vm.state.collectAsState()
     val playlist = state.selectedPlaylistDetail
     val skin = state.activeSkin
-    val accent = skin.highlight
+    val accent = LocalSunpopPalette.current.ctaFill
     var playlistFilterQuery by remember(playlist?.id) { mutableStateOf("") }
     val allSongs = playlist?.songs.orEmpty()
     val displayedSongs = remember(allSongs, playlistFilterQuery) {
@@ -14771,7 +14779,7 @@ private fun CommunityPlaylistSearchRow(
 fun LibraryScreen(vm: MainViewModel) {
     val state by vm.state.collectAsState()
     val skin = state.activeSkin
-    val accent = skin.highlight
+    val accent = LocalSunpopPalette.current.ctaFill
     val favorites = Favorites.songs()
     val followedArtists = state.listenerProfile.followedArtists
         .map(String::trim).filter(String::isNotBlank).distinctBy { it.lowercase(Locale.ROOT) }

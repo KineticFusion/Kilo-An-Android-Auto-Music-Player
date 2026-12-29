@@ -728,15 +728,16 @@ fun InvertedOrbitHomeScreen(
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 jumpSongs.forEach { s ->
+                                    val cardSq = if (metrics.screenClass.contains("Phone")) 108.dp else 126.dp
                                     Column(
                                         modifier = Modifier
-                                            .width(126.dp)
+                                            .width(cardSq)
                                             .sunpopBounceClick { onPlaySong(s, jumpSongs) },
                                         verticalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         Box(
                                             modifier = Modifier
-                                                .size(126.dp)
+                                                .size(cardSq)
                                                 .shadow(6.dp, RoundedCornerShape(20.dp), ambientColor = palette.ctaFill.copy(alpha = 0.2f))
                                                 .clip(RoundedCornerShape(20.dp))
                                                 .border(2.dp, Color.White.copy(alpha = 0.85f), RoundedCornerShape(20.dp))
@@ -796,10 +797,12 @@ fun InvertedOrbitHomeScreen(
                                         SunpopMixFrame(palette.ctaFill, palette.accentPrimary)
                                     }
                                     val badgeInk = contrastOnColor(frame.start)
+                                    val posterW = if (metrics.screenClass.contains("Phone")) 106.dp else 124.dp
+                                    val posterH = if (metrics.screenClass.contains("Phone")) 146.dp else 166.dp
                                     Box(
                                         modifier = Modifier
-                                            .width(124.dp)
-                                            .height(166.dp)
+                                            .width(posterW)
+                                            .height(posterH)
                                             .shadow(8.dp, RoundedCornerShape(22.dp), ambientColor = frame.start.copy(alpha = 0.35f))
                                             .clip(RoundedCornerShape(22.dp))
                                             .background(Brush.verticalGradient(listOf(frame.start, frame.end)))
@@ -870,9 +873,10 @@ fun InvertedOrbitHomeScreen(
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 artistPool.forEach { s ->
+                                    val isPhone = metrics.screenClass.contains("Phone")
                                     Column(
                                         modifier = Modifier
-                                            .width(74.dp)
+                                            .width(if (isPhone) 64.dp else 74.dp)
                                             .sunpopBounceClick { onPlaySong(s, artistPool) },
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                         verticalArrangement = Arrangement.spacedBy(5.dp)
@@ -882,7 +886,7 @@ fun InvertedOrbitHomeScreen(
                                             contentDescription = s.artist,
                                             contentScale = ContentScale.Crop,
                                             modifier = Modifier
-                                                .size(64.dp)
+                                                .size(if (isPhone) 54.dp else 64.dp)
                                                 .clip(CircleShape)
                                                 .border(2.5.dp, Color.White, CircleShape)
                                         )
@@ -1170,6 +1174,7 @@ private fun OrbitFannedMixDeck(
     onPlaySong: (SongItemClean) -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
+    val fanMetrics = rememberSunpopAdaptiveMetrics()
     var focusedIdx by remember { mutableIntStateOf(0) }
     var dragAccum by remember { mutableFloatStateOf(0f) }
 
@@ -1187,7 +1192,7 @@ private fun OrbitFannedMixDeck(
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(148.dp)
+                .height(fanMetrics.mixCardHeight + 16.dp)
                 .pointerInput(songs.size) {
                     detectHorizontalDragGestures(
                         onDragEnd = { dragAccum = 0f },
@@ -1206,8 +1211,8 @@ private fun OrbitFannedMixDeck(
                 },
             contentAlignment = Alignment.CenterStart
         ) {
-            val cardW = 108.dp
-            val avail = (maxWidth - cardW - 6.dp).coerceAtLeast(40.dp)
+            val cardW = fanMetrics.mixCardWidth
+            val avail = (maxWidth - cardW - 6.dp).coerceAtLeast(36.dp)
             val stepDp = if (songs.size > 1) avail / (songs.size - 1) else 0.dp
             songs.forEachIndexed { idx, s ->
                 val isFocused = idx == focusedIdx
@@ -1231,7 +1236,7 @@ private fun OrbitFannedMixDeck(
                     modifier = Modifier
                         .offset { IntOffset((stepDp * idx).roundToPx(), liftY.dp.roundToPx()) }
                         .zIndex(if (isFocused) 20f else (10f - abs(idx - focusedIdx)))
-                        .size(width = cardW, height = 132.dp)
+                        .size(width = cardW, height = fanMetrics.mixCardHeight)
                         .graphicsLayer {
                             scaleX = scale
                             scaleY = scale
@@ -1307,10 +1312,11 @@ private fun OrbitMergedNowSpinningStage(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                val stageMetrics = rememberSunpopAdaptiveMetrics()
                 SunpopStickerCover(
                     imageUrl = song.coverUrl,
                     contentDescription = song.title,
-                    size = 64.dp,
+                    size = stageMetrics.nowSpinningCover,
                     palette = palette,
                     tiltDegrees = -3f,
                     showPeekingDisc = true,
