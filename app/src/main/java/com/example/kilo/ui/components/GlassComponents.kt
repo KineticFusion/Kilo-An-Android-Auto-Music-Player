@@ -17,32 +17,47 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.kilo.ui.design.LocalKiloDesign
+import com.example.kilo.ui.sunpop.LocalSunpopPalette
 
 /**
- * Reusable Frosted Glass Card (Meld & Prism styling).
- * Translucent surface with hairline border (1.dp Color.White.copy(alpha = 0.09f)).
+ * Reusable Sunpop Acrylic Glass Card — adapts automatically to all 6 Stylized Themes.
  */
 @Composable
 fun GlassCard(
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = 18.dp,
-    tintColor: Color = Color.White.copy(alpha = 0.06f),
-    borderColor: Color = Color.White.copy(alpha = 0.09f),
+    cornerRadius: Dp = 20.dp,
+    tintColor: Color = Color.Unspecified,
+    borderColor: Color = Color.Unspecified,
     onClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
+    val p = LocalSunpopPalette.current
+    val resolvedTint = if (tintColor == Color.Unspecified) p.glassFill else tintColor
+    val resolvedBorder = if (borderColor == Color.Unspecified) p.rimBottom else borderColor
     val shape = RoundedCornerShape(cornerRadius)
     val cardModifier = modifier
+        .shadow(
+            elevation = if (p.isDark) 4.dp else 6.dp,
+            shape = shape,
+            ambientColor = p.floorShadow,
+            spotColor = p.floorShadow
+        )
         .clip(shape)
-        .background(tintColor)
-        .border(1.dp, borderColor, shape)
+        .background(resolvedTint)
+        .border(
+            width = 1.dp,
+            brush = Brush.verticalGradient(listOf(if (borderColor == Color.Unspecified) p.rimTop else resolvedBorder, resolvedBorder)),
+            shape = shape
+        )
         .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
 
     Box(
@@ -52,7 +67,7 @@ fun GlassCard(
 }
 
 /**
- * Capsule Filter Chip (Prism styling for Library, Browse, Search).
+ * Capsule Filter Chip (Sunpop styling for Library, Browse, Search).
  */
 @Composable
 fun FrostedChip(
@@ -60,16 +75,18 @@ fun FrostedChip(
     isSelected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    activeColor: Color = Color(0xFFB783FF)
+    activeColor: Color = Color.Unspecified
 ) {
-    val design = LocalKiloDesign.current
+    val p = LocalSunpopPalette.current
+    val resolvedActive = if (activeColor == Color.Unspecified) p.ctaFill else activeColor
     val animatedBg by animateColorAsState(
-        targetValue = if (isSelected) activeColor else Color.White.copy(alpha = 0.08f),
+        targetValue = if (isSelected) resolvedActive else p.glassFill,
         animationSpec = tween(200, easing = LinearEasing),
         label = "chip_bg"
     )
+    val selectedInk = if (resolvedActive.luminance() > 0.55f) Color(0xFF151826) else Color.White
     val animatedTextColor by animateColorAsState(
-        targetValue = if (isSelected) Color.Black else design.foreground,
+        targetValue = if (isSelected) selectedInk else p.ink,
         animationSpec = tween(200, easing = LinearEasing),
         label = "chip_text"
     )
@@ -78,7 +95,11 @@ fun FrostedChip(
         modifier = modifier
             .clip(CircleShape)
             .background(animatedBg)
-            .border(1.dp, if (isSelected) activeColor.copy(alpha = 0.6f) else Color.White.copy(alpha = 0.09f), CircleShape)
+            .border(
+                1.dp,
+                if (isSelected) resolvedActive.copy(alpha = 0.65f) else p.rimBottom,
+                CircleShape
+            )
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 8.dp)
     ) {

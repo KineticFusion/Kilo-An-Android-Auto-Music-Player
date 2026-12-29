@@ -1,5 +1,7 @@
 package com.example.kilo.ui.onboarding
 
+import com.example.kilo.ui.sunpop.LocalSunpopPalette
+
 import android.content.Context
 import android.util.Log
 import android.util.TypedValue
@@ -367,7 +369,7 @@ fun CoachMarkCard(
             .padding(config.coachMarkPadding),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
-            containerColor = Color(0xFF1E1E2E).copy(alpha = 0.95f)
+            containerColor = LocalSunpopPalette.current.elevated.copy(alpha = 0.95f)
         ),
         elevation = CardDefaults.cardElevation(defaultElevation = 8.dp)
     ) {
@@ -383,7 +385,7 @@ fun CoachMarkCard(
             ) {
                 Text(
                     text = "${stepIndex + 1} / $totalSteps",
-                    color = Color.White.copy(alpha = 0.5f),
+                    color = LocalSunpopPalette.current.mutedInk,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium
                 )
@@ -412,7 +414,7 @@ fun CoachMarkCard(
             // Description - full text, no truncation
             Text(
                 text = step.description,
-                color = Color.White.copy(alpha = 0.8f),
+                color = LocalSunpopPalette.current.mutedInk,
                 fontSize = config.descriptionFontSize,
                 lineHeight = 20.sp
                 // No maxLines - show full description
@@ -600,7 +602,7 @@ fun TourDialog(
                         modifier = Modifier.fillMaxSize(),
                         shape = RoundedCornerShape(16.dp),
                         colors = CardDefaults.cardColors(
-                            containerColor = Color(0xFF1E1E2E)
+                            containerColor = LocalSunpopPalette.current.elevated
                         ),
                         elevation = CardDefaults.cardElevation(defaultElevation = 12.dp)
                     ) {
@@ -617,7 +619,7 @@ fun TourDialog(
                                     onClick = onDismiss,
                                     modifier = Modifier.size(40.dp)
                                 ) {
-                                    Icon(Icons.Filled.Close, contentDescription = "Close tour", tint = Color.White.copy(alpha = 0.7f))
+                                    Icon(Icons.Filled.Close, contentDescription = "Close tour", tint = LocalSunpopPalette.current.mutedInk)
                                 }
                             }
 
@@ -632,7 +634,7 @@ fun TourDialog(
                             // Description
                             Text(
                                 text = currentStep.description,
-                                color = Color.White.copy(alpha = 0.8f),
+                                color = LocalSunpopPalette.current.mutedInk,
                                 fontSize = config.descriptionFontSize,
                                 lineHeight = 20.sp
                             )
@@ -644,7 +646,7 @@ fun TourDialog(
                             ) {
                                 if (!currentStep.isFinal) {
                                     TextButton(onClick = onSkip) {
-                                        Text("Skip", color = Color.White.copy(alpha = 0.7f), fontWeight = FontWeight.Medium)
+                                        Text("Skip", color = LocalSunpopPalette.current.mutedInk, fontWeight = FontWeight.Medium)
                                     }
                                 }
 
@@ -726,7 +728,7 @@ fun PrismTourDialog(
                         .widthIn(max = config.coachMarkMaxWidth),
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(
-                        containerColor = Color(0xFF1E1E2E)
+                        containerColor = LocalSunpopPalette.current.elevated
                     ),
                     elevation = CardDefaults.cardElevation(defaultElevation = 12.dp)
                 ) {
@@ -742,7 +744,7 @@ fun PrismTourDialog(
                         ) {
                             Text(
                                 text = "${stepIndex + 1} / $totalSteps",
-                                color = Color.White.copy(alpha = 0.5f),
+                                color = LocalSunpopPalette.current.mutedInk,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium
                             )
@@ -750,7 +752,7 @@ fun PrismTourDialog(
                                 onClick = onDismiss,
                                 modifier = Modifier.size(40.dp)
                             ) {
-                                Icon(Icons.Filled.Close, contentDescription = "Close tour", tint = Color.White.copy(alpha = 0.7f))
+                                Icon(Icons.Filled.Close, contentDescription = "Close tour", tint = LocalSunpopPalette.current.mutedInk)
                             }
                         }
 
@@ -765,7 +767,7 @@ fun PrismTourDialog(
                         // Description - full text, no truncation
                         Text(
                             text = currentStep.description,
-                            color = Color.White.copy(alpha = 0.8f),
+                            color = LocalSunpopPalette.current.mutedInk,
                             fontSize = config.descriptionFontSize,
                             lineHeight = 20.sp
                         )

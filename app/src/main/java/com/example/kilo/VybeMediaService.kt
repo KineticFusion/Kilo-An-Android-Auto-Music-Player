@@ -369,7 +369,7 @@ fun SongItemClean.toMediaItem(): MediaItem {
         }
         MediaItem.Builder()
             .setMediaId(vid)
-            .setUri(localDirectUri?.let(Uri::parse) ?: Uri.parse("vybe://stream/$vid"))
+            .setUri(localDirectUri?.let(Uri::parse) ?: com.example.kilo.playback.engine.CanonicalMediaUri.forTrack(vid))
             .setMediaMetadata(meta.build())
             .build()
     }
@@ -449,7 +449,7 @@ object SessionStore {
         if (n == 0 || player.currentMediaItem?.mediaId?.startsWith("radio:") == true) return
         val idx = player.currentMediaItemIndex.coerceIn(0, n - 1)
         val start = (idx - 10).coerceAtLeast(0)
-        val end = minOf(n, start + 100)
+        val end = minOf(n, start + 50) // LastPlaybackSnapshot capped at 50 canonical track IDs
         val arr = JSONArray()
         for (i in start until end) {
             val s = player.getMediaItemAt(i).toSong(i)
@@ -845,9 +845,9 @@ object PlayerHolder {
                 DefaultLoadControl.Builder()
                     .setBufferDurationsMs(
                         /* minBufferMs = */ 15_000,
-                        /* maxBufferMs = */ 50_000,
-                        /* bufferForPlaybackMs = */ 200,
-                        /* bufferForPlaybackAfterRebufferMs = */ 400
+                        /* maxBufferMs = */ 45_000,
+                        /* bufferForPlaybackMs = */ 1_500,
+                        /* bufferForPlaybackAfterRebufferMs = */ 3_000
                     )
                     .setBackBuffer(/* backBufferDurationMs = */ 30_000, /* retainBackBufferFromKeyframe = */ true)
                     .setTargetBufferBytes(-1)
@@ -855,10 +855,10 @@ object PlayerHolder {
                     .build()
             )
             .setMediaSourceFactory(createMediaSourceFactory())
-            .setAudioAttributes(audioAttributes, handleCallAudioFocus)
+            .setAudioAttributes(audioAttributes, true) // Single authoritative AudioFocus owner
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
-            // Enable high-quality audio rendering with Mid-Side vocal removal processor for karaoke
+            // Enable high-quality audio rendering with Mid-Side vocal removal processor + FatLlama DSP
             .setRenderersFactory(buildKaraokeRenderersFactory())
             .build()
         standbyPlayerFactory = {
@@ -866,15 +866,14 @@ object PlayerHolder {
                 .setBandwidthMeter(meter)
                 .setLoadControl(
                     DefaultLoadControl.Builder()
-                        .setBufferDurationsMs(15_000, 50_000, 200, 400)
-                        .setBackBuffer(30_000, true)
+                        .setBufferDurationsMs(15_000, 45_000, 1_500, 3_000)
+                        .setBackBuffer(15_000, true)
                         .setTargetBufferBytes(-1)
                         .setPrioritizeTimeOverSizeThresholds(true)
                         .build()
                 )
                 .setMediaSourceFactory(createMediaSourceFactory())
-                // The main/session deck owns audio focus. A standby deck must never
-                // steal focus or pause the active stream while it warms the next item.
+                // Lazy Deck B NEVER owns audio focus, becoming noisy, or wake lock.
                 .setAudioAttributes(audioAttributes, false)
                 .setHandleAudioBecomingNoisy(false)
                 .setWakeMode(C.WAKE_MODE_NONE)
@@ -990,11 +989,24 @@ object PlayerHolder {
         var lastObservedPlaybackState = p.playbackState
         p.addListener(object : Player.Listener {
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-                val currentId = p.currentMediaItem?.mediaId
+                lastPlayIntent = playWhenReady
+                com.example.kilo.playback.engine.KiloEngineLog.playWhenReadyChanged(
+                    p.currentMediaItem?.mediaId.orEmpty(),
+                    playWhenReady,
+                    reason,
+                    p.playbackSuppressionReason
+                )
+                com.example.kilo.playback.NativeAudioEngine.notifyPlaybackActive(playWhenReady)
                 if (playWhenReady) {
-                    lastPlayIntent = true
+                    com.example.kilo.playback.NativeAudioEngine.ensureStreamStarted()
+                    com.example.kilo.playback.engine.PlaybackIntentGuard.resetErrorSkips()
                 } else {
-                    lastPlayIntent = false
+                    // Zero-Idle stream shutdown grace timer (~2 s)
+                    positionHandler.postDelayed({
+                        if (!p.playWhenReady && !p.isPlaying) {
+                            com.example.kilo.playback.NativeAudioEngine.suspendIfIdle(2_000L)
+                        }
+                    }, 2_100L)
                 }
                 Log.i(
                     "KiloPlayback",
@@ -1328,7 +1340,7 @@ object PlayerHolder {
                             val nextId = p.getMediaItemAt(index).mediaId
                             nextId != id && nextId !in unavailableTrackIds
                         }
-                    if (nextIndex != null) {
+                    if (nextIndex != null && com.example.kilo.playback.engine.PlaybackIntentGuard.tryAcquireErrorSkip(id)) {
                         Log.w(
                             "KiloPlayback",
                             "Skipping failed source id=$id category=$errorCategory; continuing at queue index=$nextIndex"
@@ -1338,6 +1350,11 @@ object PlayerHolder {
                         p.seekTo(nextIndex, 0L)
                         p.prepare()
                         if (shouldResume) p.play()
+                    } else if (nextIndex != null) {
+                        Log.e("KiloPlayback", "Consecutive error skip cap (3) reached at id=$id; halting to prevent skip loop")
+                        RecoveryCoordinator.markFailed(id, "consecutive_skip_cap_reached")
+                        p.playWhenReady = false
+                        p.stop()
                     } else if (!id.startsWith("radio:") && networkHealthyForSkip()) {
                         Log.w("KiloPlayback", "End of queue after source error id=$id; refilling autoplay")
                         triggerAutoplayRefill(p, id, playWhenAdded = shouldResume)
@@ -1390,7 +1407,7 @@ object PlayerHolder {
                         )
                         val originalUri = failedItem.localConfiguration?.uri
                         val retryItem = failedItem.buildUpon().apply {
-                            if (originalUri?.scheme == "vybe") setUri(originalUri)
+                            if (com.example.kilo.playback.engine.CanonicalMediaUri.isCanonical(originalUri)) setUri(originalUri)
                         }.build()
                         if (!RecoveryCoordinator.markAttemptDispatched(
                                 id, errorQueueGeneration, "player_error"
@@ -1725,8 +1742,7 @@ object PlayerHolder {
     }
 
     private fun mediaIdFromDataSpec(dataSpec: DataSpec): String? {
-        dataSpec.uri.takeIf { it.scheme.equals("vybe", ignoreCase = true) }
-            ?.lastPathSegment?.takeIf(String::isNotBlank)?.let { return it }
+        com.example.kilo.playback.engine.CanonicalMediaUri.extractTrackId(dataSpec.uri)?.let { return it }
         val key = dataSpec.key.orEmpty()
         if (key.startsWith("yt:")) return key.removePrefix("yt:").substringBefore(':').takeIf(String::isNotBlank)
         return Regex("^(.+?)(?:-[0-9a-fA-F]{8})?-[^-]+-full-v\\d+$")
@@ -1844,27 +1860,39 @@ object PlayerHolder {
         }
         val now = System.currentTimeMillis()
         val repositoryCandidate = if (forceRefresh) null else (PlaybackRepository.resolvedStream(effectiveVideoId) ?: FastStream.peek(effectiveVideoId))
+        // 5-minute expiry safety buffer to prevent mid-track 403/410 from stale cached URLs
         val repositoryHit = repositoryCandidate?.takeIf { cached ->
-            cached.url.isNotBlank() && (cached.expiresAtEpochMs <= 0L || cached.expiresAtEpochMs > now + 60_000L)
+            cached.url.isNotBlank() && (cached.expiresAtEpochMs <= 0L || cached.expiresAtEpochMs > now + com.example.kilo.playback.engine.CanonicalMediaUri.EXPIRY_SAFETY_BUFFER_MS)
         }
         if (repositoryCandidate != null && repositoryHit == null) {
-            Log.w("KiloPlayback", "cached stream URL expired id=$effectiveVideoId; resolving a fresh source")
+            Log.w("KiloPlayback", "cached stream URL within 5m expiry buffer id=$effectiveVideoId; resolving fresh source")
             invalidateStreamSource(effectiveVideoId, refused = false)
         }
         val cacheHit = repositoryHit != null || (!forceRefresh && ResolvedTrackCache.peek(effectiveVideoId) != null)
         PlaybackMetrics.onResolverStarted(effectiveVideoId, cacheHit)
         val startedAt = SystemClock.elapsedRealtime()
         repositoryHit?.let { cached ->
+            val elapsed = SystemClock.elapsedRealtime() - startedAt
+            com.example.kilo.playback.engine.KiloEngineLog.resolvingDataSource(
+                effectiveVideoId, cached.clientId.ifBlank { "memory_cache" }, true, elapsed
+            )
             PlaybackMetrics.onResolverFinished(effectiveVideoId, startedAt, cached)
             PlaybackWarmupManager.onResolverReady()
             return cached
         }
-        // Race/resolve via YtRepo.fetchStream (parallel pooled OkHttp) first, then StreamResolverProvider,
-        // and finally JioSaavn 320k / Local FLAC fallback so tracks never fail with "Couldn't play".
+        // Wait up to 4 s for cellular/Wi-Fi reconnect before failing (fixes AA parking-garage resume)
+        if (!com.example.kilo.playback.engine.CanonicalMediaUri.awaitNetworkIfReconnecting(ctx)) {
+            com.example.kilo.playback.engine.KiloEngineLog.resolvingDataSource(
+                effectiveVideoId, "offline", false, SystemClock.elapsedRealtime() - startedAt, "no_validated_network"
+            )
+            throw IOException("Offline after 4s reconnect wait for $effectiveVideoId")
+        }
+        // Priority chain: Local/Download (already checked in resolve()) -> Custom FLAC/Navidrome (2.5s)
+        // -> JioSaavn 320k (3s) -> YouTube Music (4s)
         val info = try {
-            YtRepo.fetchStream(effectiveVideoId)
+            resolvePriorityAudioSource(ctx, videoId, effectiveVideoId)
+                ?: YtRepo.fetchStream(effectiveVideoId)
                 ?: runCatching { StreamResolverProvider.getOrCreate(ctx).resolve(effectiveVideoId) }.getOrNull()
-                ?: resolveFallbackAudioSource(ctx, videoId, effectiveVideoId)
         } catch (error: Throwable) {
             PlaybackMetrics.onResolverFinished(effectiveVideoId, startedAt, null, error.message)
             PlaybackWarmupManager.onResolverReady()
@@ -1876,9 +1904,87 @@ object PlayerHolder {
                 PlaybackRepository.rememberResolvedStream(videoId, info)
             }
         }
+        com.example.kilo.playback.engine.KiloEngineLog.resolvingDataSource(
+            effectiveVideoId,
+            info?.clientId?.ifBlank { "ytm" } ?: "none",
+            false,
+            SystemClock.elapsedRealtime() - startedAt,
+            if (info != null) "bitrate=${info.bitrateKbps}" else "miss"
+        )
         PlaybackMetrics.onResolverFinished(effectiveVideoId, startedAt, info)
         PlaybackWarmupManager.onResolverReady()
         return info
+    }
+
+    /**
+     * Split-Plane resolver priority chain:
+     * 1. Custom FLAC Add-on / Navidrome (2.5s timeout)
+     * 2. JioSaavn 320k (3.0s timeout)
+     * Falls through to YTM (4s) in caller if null.
+     */
+    private fun resolvePriorityAudioSource(
+        ctx: Context,
+        rawVideoId: String,
+        effectiveVideoId: String
+    ): StreamInfo? {
+        val song = PlaybackRepository.song(rawVideoId)
+            ?: PlaybackRepository.song(effectiveVideoId)
+            ?: LosslessSource.song(rawVideoId)
+            ?: LosslessSource.song(effectiveVideoId)
+            ?: return null
+        if (song.title.isBlank()) return null
+
+        // Only query custom FLAC / Navidrome when configured (zero overhead otherwise)
+        val cfg = com.example.kilo.domain.audio.FlacProviderRegistry.serverConfig
+        val hasCustomFlac = cfg.customAddonEndpoint.isNotBlank() ||
+            (cfg.navidromeUrl.isNotBlank() && cfg.navidromeUser.isNotBlank())
+        if (hasCustomFlac) {
+            val customHit = runCatching {
+                kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+                    kotlinx.coroutines.withTimeoutOrNull(com.example.kilo.playback.engine.CanonicalMediaUri.TIMEOUT_CUSTOM_FLAC_MS) {
+                        com.example.kilo.domain.audio.CustomFlacAddonResolver { cfg }
+                            .resolve(song.title, song.artist, null, song.durationMs)
+                    }
+                }
+            }.getOrNull()
+            if (customHit != null) {
+                return StreamInfo(
+                    url = customHit.streamUrl,
+                    codec = if (customHit.isLossless) "FLAC • 96.0 kHz • Lossless" else "Hi-Res Stream",
+                    userAgent = "KILO/3.9.0",
+                    requestHeaders = mapOf("User-Agent" to "KILO/3.9.0", "Accept-Encoding" to "identity"),
+                    bitrateKbps = if (customHit.isLossless) 1411 else 320,
+                    expiresAtEpochMs = System.currentTimeMillis() + 6L * 3600_000L,
+                    videoId = effectiveVideoId,
+                    clientId = customHit.providerName
+                )
+            }
+        }
+
+        // JioSaavn 320k fallback (only if explicitly tagged as saavn_ or when called from fallback)
+        if (rawVideoId.startsWith("saavn_")) {
+            val saavnHit = runCatching {
+                kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+                    kotlinx.coroutines.withTimeoutOrNull(com.example.kilo.playback.engine.CanonicalMediaUri.TIMEOUT_JIOSAAVN_MS) {
+                        com.example.kilo.data.remote.jiosaavn.JioSaavnProvider
+                            .resolveStream(song.title, song.artist, song.durationMs)
+                    }
+                }
+            }.getOrNull()
+            if (saavnHit != null) {
+                return StreamInfo(
+                    url = saavnHit.streamUrl,
+                    codec = "AAC • 48.0 kHz • 320 kbps • Stereo",
+                    userAgent = "Mozilla/5.0",
+                    requestHeaders = mapOf("User-Agent" to "Mozilla/5.0", "Accept-Encoding" to "identity"),
+                    bitrateKbps = 320,
+                    expiresAtEpochMs = System.currentTimeMillis() + 6L * 3600_000L,
+                    videoId = effectiveVideoId,
+                    clientId = saavnHit.providerName
+                )
+            }
+        }
+        return null
     }
 
     private fun resolveFallbackAudioSource(
@@ -1922,8 +2028,9 @@ object PlayerHolder {
 
     private fun resolve(ctx: Context, spec: DataSpec): DataSpec {
         val uri = spec.uri
-        if (uri.scheme != "vybe") return spec
-        val videoId = uri.lastPathSegment ?: throw IOException("Bad vybe uri: $uri")
+        if (!com.example.kilo.playback.engine.CanonicalMediaUri.isCanonical(uri)) return spec
+        val videoId = com.example.kilo.playback.engine.CanonicalMediaUri.extractTrackId(uri)
+            ?: throw IOException("Bad canonical uri: $uri")
         val sourceStartedAt = SystemClock.elapsedRealtime()
         Log.i("KiloAuto", "MEDIA_SOURCE_CREATE id=$videoId uri=$uri position=${spec.position} length=${spec.length}")
         val prefs = ctx.getSharedPreferences("vybe_app_settings", Context.MODE_PRIVATE)
@@ -1932,12 +2039,16 @@ object PlayerHolder {
             .filterNotNull().distinct().mapNotNull { downloads?.optString(it)?.takeIf { value -> value.isNotBlank() && value != "null" } }
             .firstOrNull()
         if (localUriStr != null) {
+            com.example.kilo.playback.engine.KiloEngineLog.resolvingDataSource(
+                videoId, "local_download", true, SystemClock.elapsedRealtime() - sourceStartedAt
+            )
             Log.i("KiloPlayback", "streamResolved id=$videoId source=download uriScheme=${Uri.parse(localUriStr).scheme}")
             Log.i("KiloAuto", "MEDIA_SOURCE_READY id=$videoId source=download resolverMs=${SystemClock.elapsedRealtime() - sourceStartedAt} uriScheme=${Uri.parse(localUriStr).scheme}")
             return spec.buildUpon().setUri(Uri.parse(localUriStr)).build()
         }
         val resolveStartedAt = SystemClock.elapsedRealtime()
         val info = resolveStreamInfo(ctx, videoId)
+            ?: resolveFallbackAudioSource(ctx, videoId, videoId)
             ?: run {
                 Log.e("KiloAuto", "MEDIA_SOURCE_FAILED id=$videoId resolverMs=${SystemClock.elapsedRealtime() - sourceStartedAt} reason=no_playable_stream")
                 throw IOException("No playable stream for $videoId")
@@ -2165,14 +2276,24 @@ class VybeMediaService : MediaLibraryService() {
                 // Notification actions use the same MediaSession facade as Android Auto,
                 // Bluetooth and headset controls. The facade forwards into the background
                 // coordinator, which in turn commands the existing player.
-                ACTION_TOGGLE_PLAY -> if (p.playWhenReady) p.pause() else p.play()
-                ACTION_NEXT_TRACK -> if (p.mediaItemCount > 0) {
-                    p.seekToNextMediaItem()
+                ACTION_TOGGLE_PLAY -> if (p.playWhenReady) {
+                    com.example.kilo.playback.engine.PlaybackIntentGuard.markExplicitPauseOrStop("notif_pause")
+                    p.pause()
+                } else {
+                    com.example.kilo.playback.engine.PlaybackIntentGuard.markExplicitPlay("notif_play")
                     p.play()
                 }
+                ACTION_NEXT_TRACK -> if (p.mediaItemCount > 0) {
+                    val wasPlaying = p.playWhenReady
+                    PlayerHolder.cancelCrossfade("notif_next")
+                    p.seekToNextMediaItem()
+                    if (wasPlaying) p.play()
+                }
                 ACTION_PREV_TRACK -> if (p.mediaItemCount > 0) {
+                    val wasPlaying = p.playWhenReady
+                    PlayerHolder.cancelCrossfade("notif_prev")
                     p.seekToPreviousMediaItem()
-                    p.play()
+                    if (wasPlaying) p.play()
                 }
                 ACTION_SEEK_BACK_15 -> p.seekTo((p.currentPosition - 15_000L).coerceAtLeast(0L))
                 ACTION_SEEK_FORWARD_15 -> p.seekTo(p.currentPosition + 15_000L)
@@ -2285,9 +2406,12 @@ class VybeMediaService : MediaLibraryService() {
                         aaPreOfflineIndex = p.currentMediaItemIndex.coerceAtLeast(0)
                         aaPreOfflinePosMs = p.currentPosition.coerceAtLeast(0L)
                         aaFailoverActive = true
+                        val wasPlaying = com.example.kilo.playback.engine.PlaybackIntentGuard.canBackgroundResume(
+                            "offline_failover_enter", p.isPlaying, p.playWhenReady
+                        )
                         p.setMediaItems(downloads, 0, 0L)
                         p.prepare()
-                        p.play()
+                        if (wasPlaying) p.play()
                         runCatching { session?.notifyChildrenChanged(ROOT, 0, null) }
                         android.widget.Toast.makeText(
                             this@VybeMediaService,
@@ -2305,9 +2429,12 @@ class VybeMediaService : MediaLibraryService() {
                 if (restore.isNotEmpty()) {
                     val safeIdx = restoreIdx.coerceIn(0, restore.lastIndex)
                     val title = restore[safeIdx].mediaMetadata.title?.toString() ?: "previous track"
+                    val wasPlaying = com.example.kilo.playback.engine.PlaybackIntentGuard.canBackgroundResume(
+                        "offline_failover_exit", p.isPlaying, p.playWhenReady
+                    )
                     p.setMediaItems(restore, safeIdx, restorePos)
                     p.prepare()
-                    p.play()
+                    if (wasPlaying) p.play()
                     runCatching { session?.notifyChildrenChanged(ROOT, 0, null) }
                     android.widget.Toast.makeText(
                         this@VybeMediaService,
@@ -2450,15 +2577,21 @@ class VybeMediaService : MediaLibraryService() {
         super.onTaskRemoved(rootIntent)
         lifecycleManager?.taskRemoved()
         backgroundPlaybackCoordinator?.snapshot("task_removed")
-        val activeSession = session
-        val player = activeSession?.player
-        val browserConnected = activeSession?.connectedControllers?.isNotEmpty() == true
-        val keepForPlaybackOrBrowser = player?.playWhenReady == true ||
-            player?.isPlaying == true ||
-            (player?.mediaItemCount ?: 0) > 0 ||
-            browserConnected
-        Log.i(TAG, "onTaskRemoved keepService=$keepForPlaybackOrBrowser browserConnected=$browserConnected queue=${player?.mediaItemCount ?: 0}")
-        if (!keepForPlaybackOrBrowser) stopSelf()
+        val player = servicePlayer ?: session?.player
+        com.example.kilo.playback.engine.KiloEngineLog.info(
+            "onTaskRemoved app completely closed: stopping all playback & closing Oboe stream"
+        )
+        runCatching { com.example.kilo.playback.NativeAudioEngine.cancelCrossfade() }
+        runCatching {
+            player?.let {
+                PlaybackCommandLedger.recordIntent(it, PlaybackCommandLedger.Intent.STOP, "service", "task_removed")
+                it.pause()
+                it.stop()
+            }
+        }
+        runCatching { com.example.kilo.playback.NativeAudioEngine.suspendIfIdle(0L) }
+        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+        stopSelf()
     }
 
     override fun onDestroy() {
@@ -3960,7 +4093,7 @@ class VybeMediaService : MediaLibraryService() {
             // catalog/cache used by Android Auto's child callback.
             return childrenFromCache(item.mediaId).filter { it.mediaMetadata.isPlayable == true }
         }
-        return listOf(item.buildUpon().setUri("vybe://stream/${item.mediaId}").build())
+        return listOf(item.buildUpon().setUri(com.example.kilo.playback.engine.CanonicalMediaUri.forTrack(item.mediaId)).build())
     }
 
     private fun voiceSearchQuery(item: MediaItem?): String {
@@ -4043,6 +4176,16 @@ class VybeMediaService : MediaLibraryService() {
                 Log.w(TAG, "Blocked spurious internal MediaSession COMMAND_STOP from ${controller.packageName}")
                 return SessionResult.RESULT_ERROR_NOT_SUPPORTED
             }
+            // Head-unit Shuffle Lock: block external car/BT head units from toggling hidden ExoPlayer shuffle
+            if (playerCommand == Player.COMMAND_SET_SHUFFLE_MODE &&
+                controller.packageName != packageName &&
+                !getSharedPreferences("vybe_app_settings", MODE_PRIVATE).getBoolean("allow_external_shuffle", false)
+            ) {
+                com.example.kilo.playback.engine.KiloEngineLog.intentGuardBlocked(
+                    "head_unit_shuffle", "blocked_external_shuffle_from_${controller.packageName}"
+                )
+                return SessionResult.RESULT_ERROR_NOT_SUPPORTED
+            }
             return super.onPlayerCommandRequest(session, controller, playerCommand)
         }
 
@@ -4074,42 +4217,87 @@ class VybeMediaService : MediaLibraryService() {
             }
         }
 
+        override fun onMediaButtonEvent(
+            session: MediaSession,
+            controllerInfo: MediaSession.ControllerInfo,
+            mediaButtonEvent: Intent
+        ): Boolean {
+            val keyEvent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                mediaButtonEvent.getParcelableExtra(Intent.EXTRA_KEY_EVENT, android.view.KeyEvent::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                mediaButtonEvent.getParcelableExtra<android.view.KeyEvent>(Intent.EXTRA_KEY_EVENT)
+            }
+            if (keyEvent != null && keyEvent.action == android.view.KeyEvent.ACTION_DOWN) {
+                when (keyEvent.keyCode) {
+                    android.view.KeyEvent.KEYCODE_MEDIA_PAUSE,
+                    android.view.KeyEvent.KEYCODE_MEDIA_STOP -> {
+                        com.example.kilo.playback.engine.PlaybackIntentGuard.markExplicitPauseOrStop(
+                            "media_button_${keyEvent.keyCode}"
+                        )
+                    }
+                    android.view.KeyEvent.KEYCODE_MEDIA_PLAY -> {
+                        val isColdBt = controllerInfo.packageName.contains("bluetooth", ignoreCase = true) &&
+                            !session.player.isPlaying && !session.player.playWhenReady
+                        if (com.example.kilo.playback.engine.PlaybackIntentGuard.shouldIgnoreMediaPlayKey(this@VybeMediaService, isColdBt)) {
+                            return true // Consumed & ignored to eliminate ghost autoplay
+                        }
+                        com.example.kilo.playback.engine.PlaybackIntentGuard.markExplicitPlay("media_button_play")
+                    }
+                }
+            }
+            return super.onMediaButtonEvent(session, controllerInfo, mediaButtonEvent)
+        }
+
         override fun onPlaybackResumption(
             mediaSession: MediaSession,
             controller: MediaSession.ControllerInfo
         ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+            val startedAt = SystemClock.elapsedRealtime()
             ConnectionReliabilityManager.onQueueRestoreRequested(controller.packageName)
             val result = SettableFuture.create<MediaSession.MediaItemsWithStartPosition>()
+            // Fast non-blocking path: return immediately (< 150 ms) using canonical kilo://track/{id} URIs.
+            // ResolvingDataSource resolves stream URLs lazily as ExoPlayer buffers (waiting up to 4 s for cellular).
+            val livePlayer = servicePlayer
+            if (livePlayer != null && livePlayer.mediaItemCount > 0) {
+                val count = minOf(livePlayer.mediaItemCount, 50)
+                val items = (0 until count).map { i ->
+                    val cur = livePlayer.getMediaItemAt(i)
+                    val uri = cur.localConfiguration?.uri
+                    if (uri?.scheme == "http" || uri?.scheme == "https") {
+                        cur.buildUpon().setUri(com.example.kilo.playback.engine.CanonicalMediaUri.forTrack(cur.mediaId)).build()
+                    } else cur
+                }
+                val startIdx = livePlayer.currentMediaItemIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0))
+                val posMs = livePlayer.currentPosition.coerceAtLeast(0L)
+                val latency = SystemClock.elapsedRealtime() - startedAt
+                ConnectionReliabilityManager.onQueueRestoreReady(controller.packageName, items.size)
+                com.example.kilo.playback.engine.KiloEngineLog.playbackResumption(latency, items.size, startIdx, posMs, "live_player")
+                result.set(MediaSession.MediaItemsWithStartPosition(ImmutableList.copyOf(items), startIdx, posMs))
+                return result
+            }
+
             io.execute {
                 val restored = SessionStore.load()
-                val fallbackItems = restored?.items?.takeIf { it.isNotEmpty() }
-                    ?: emptyList<MediaItem>()
-                    // ?: SessionStore.recentSongs().map { it.toMediaItem() }
-                val fallbackIndex = restored?.index?.coerceIn(0, fallbackItems.lastIndex.coerceAtLeast(0)) ?: 0
-                val fallbackPosition = restored?.posMs?.coerceAtLeast(0L) ?: 0L
+                val canonicalItems = restored?.items.orEmpty().take(50).map { item ->
+                    val uri = item.localConfiguration?.uri
+                    if (uri?.scheme == "http" || uri?.scheme == "https") {
+                        item.buildUpon().setUri(com.example.kilo.playback.engine.CanonicalMediaUri.forTrack(item.mediaId)).build()
+                    } else item
+                }
+                val startIndex = restored?.index?.coerceIn(0, (canonicalItems.size - 1).coerceAtLeast(0)) ?: 0
+                val startPosition = restored?.posMs?.coerceAtLeast(0L) ?: 0L
+                val latency = SystemClock.elapsedRealtime() - startedAt
                 AndroidAutoRepository.dispatch { player ->
                     ResumeCoordinator.applyModes(this@VybeMediaService, player)
                 }
-                val queueFuture = AndroidAutoRepository.queueSnapshot()
-                queueFuture.addListener({
-                    runCatching {
-                        val snapshot = queueFuture.get()
-                        val items = snapshot.items.ifEmpty { fallbackItems }
-                        val index = if (snapshot.items.isNotEmpty()) {
-                            snapshot.index.coerceIn(0, items.lastIndex)
-                        } else fallbackIndex
-                        val position = if (snapshot.items.isNotEmpty()) snapshot.positionMs else fallbackPosition
-                        ConnectionReliabilityManager.onQueueRestoreReady(controller.packageName, items.size)
-                        MediaSession.MediaItemsWithStartPosition(ImmutableList.copyOf(items), index, position)
-                    }.onSuccess { result.set(it) }.onFailure { error ->
-                        Log.e(TAG, "Android Auto queue snapshot failed; returning saved queue", error)
-                        result.set(
-                            MediaSession.MediaItemsWithStartPosition(
-                                ImmutableList.copyOf(fallbackItems), fallbackIndex, fallbackPosition
-                            )
-                        )
-                    }
-                }, MoreExecutors.directExecutor())
+                ConnectionReliabilityManager.onQueueRestoreReady(controller.packageName, canonicalItems.size)
+                com.example.kilo.playback.engine.KiloEngineLog.playbackResumption(latency, canonicalItems.size, startIndex, startPosition, "session_store")
+                result.set(
+                    MediaSession.MediaItemsWithStartPosition(
+                        ImmutableList.copyOf(canonicalItems), startIndex, startPosition
+                    )
+                )
             }
             return result
         }
@@ -4340,6 +4528,14 @@ class VybeMediaService : MediaLibraryService() {
         ): ListenableFuture<LibraryResult<MediaItem>> = traceCallback("onGetLibraryRoot controller=${browser.packageName}") {
             Log.i(TAG, "Browse root requested controller=${browser.packageName} signedIn=${isSignedIn()}")
             val root = folderItem(ROOT, "KILO")
+            val isAaNight = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+                android.content.res.Configuration.UI_MODE_NIGHT_YES
+            val aaAutoNight = com.example.kilo.ui.sunpop.aa.SunpopAaArtworkBaker.isAutoNightEnabled(this@VybeMediaService)
+            val aaThemeCfg = com.example.kilo.ui.sunpop.aa.SunpopAaThemeCatalog.resolveForAuto(
+                userTheme = com.example.kilo.ui.sunpop.SunpopThemeManager.config.value.themeId,
+                isNightMode = isAaNight,
+                autoNightEnabled = aaAutoNight
+            )
             val rootResult = LibraryResult.ofItem(
                     validMediaItems(ROOT, listOf(root)).first(),
                     LibraryParams.Builder()
@@ -4348,9 +4544,9 @@ class VybeMediaService : MediaLibraryService() {
                         .setSuggested(params?.isSuggested ?: false)
                         .setExtras(Bundle(params?.extras ?: Bundle()).apply {
                             putBoolean("android.media.browse.SEARCH_SUPPORTED", true)
-                            putBoolean(AUTO_STYLE_SUPPORTED, true)
-                            putInt(AUTO_BROWSABLE_HINT, AUTO_STYLE_GRID)
-                            putInt(AUTO_PLAYABLE_HINT, AUTO_STYLE_LIST)
+                            putAll(com.example.kilo.ui.sunpop.aa.SunpopAaThemeCatalog.buildBrowseStyleExtras(aaThemeCfg))
+                            putString("kilo.sunpop.aa_theme_id", aaThemeCfg.themeId.name)
+                            putBoolean("kilo.sunpop.aa_night_mode", isAaNight)
                         })
                         .build()
                 )

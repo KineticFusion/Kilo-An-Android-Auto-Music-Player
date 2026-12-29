@@ -123,7 +123,7 @@ object AndroidAutoSearchAdapter {
         val fallbackUri = cached?.localConfiguration?.uri
         val uri = listOfNotNull(candidateUri, fallbackUri).firstOrNull {
             it.scheme?.lowercase() in setOf("vybe", "http", "https", "content", "file", "android.resource")
-        } ?: Uri.parse("vybe://stream/$id")
+        } ?: com.example.kilo.playback.engine.CanonicalMediaUri.forTrack(id)
         val builder = MediaMetadata.Builder()
             .setTitle(title)
             .setArtist(artist)

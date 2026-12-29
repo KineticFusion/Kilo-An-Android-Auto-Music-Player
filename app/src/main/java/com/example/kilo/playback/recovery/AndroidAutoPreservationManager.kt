@@ -230,8 +230,10 @@ object AndroidAutoPreservationManager {
                 },
                 beforePrepare = { },
                 onSaved = { p ->
-                    // Ensure playback starts if it was playing
-                    if (preservedState.isPlaying && !p.playWhenReady) {
+                    // Respect PlaybackIntentGuard: only resume if previously playing AND user opted in
+                    if (preservedState.isPlaying && !p.playWhenReady &&
+                        appContext?.let { com.example.kilo.playback.engine.PlaybackIntentGuard.isResumeOnBluetoothConnectEnabled(it) } == true
+                    ) {
                         p.play()
                     }
                 }

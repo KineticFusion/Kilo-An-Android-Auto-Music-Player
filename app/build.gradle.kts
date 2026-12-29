@@ -19,15 +19,11 @@ android {
         applicationId = "com.example.kilo"
         minSdk = 24
         targetSdk = 37
-        versionCode = 381
-        versionName = "3.8.1"
+        versionCode = 390
+        versionName = "3.9.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndkVersion = "27.0.12077973"
-        ndk {
-            abiFilters.add("arm64-v8a")
-            abiFilters.add("armeabi-v7a")
-        }
 
         // NDK Configuration
         externalNativeBuild {
@@ -40,9 +36,17 @@ android {
                 // 16KB page alignment for Android 15+ (NDK r27 requires explicit linker flag)
                 cppFlags.add("-Wl,-z,max-page-size=16384")
                 arguments.add("-DANDROID_STL=c++_shared")
-                abiFilters.add("arm64-v8a")
-                abiFilters.add("armeabi-v7a")
             }
+        }
+    }
+
+    // Per-ABI Split APKs: cuts typical download footprint ~40-50% (arm64-v8a & armeabi-v7a + universal)
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a")
+            isUniversalApk = true
         }
     }
 
@@ -94,7 +98,8 @@ android {
 androidComponents {
     onVariants { variant ->
         variant.outputs.forEach { output ->
-            output.outputFileName.set("Kilo-${output.versionName.get()}.apk")
+            val abi = output.filters.find { it.filterType == com.android.build.api.variant.FilterConfiguration.FilterType.ABI }?.identifier ?: "universal"
+            output.outputFileName.set("Kilo-${output.versionName.get()}-${abi}.apk")
         }
     }
 
@@ -171,18 +176,19 @@ implementation(libs.androidx.work.runtime.ktx)
         implementation("androidx.compose.material:material-icons-extended")
         implementation("androidx.webkit:webkit:1.14.0")
         implementation("androidx.browser:browser:1.7.0")
-        implementation("androidx.media3:media3-exoplayer:1.6.1")
-        implementation("androidx.media3:media3-exoplayer-hls:1.6.1")
-        implementation("androidx.media3:media3-exoplayer-dash:1.6.1")
-        implementation("androidx.media3:media3-common:1.6.1")
-        implementation("androidx.media3:media3-datasource:1.6.1")
-        implementation("androidx.media3:media3-session:1.6.1")
-        implementation("androidx.media3:media3-ui:1.11.1")
+        implementation("androidx.media3:media3-exoplayer:1.11.2")
+        implementation("androidx.media3:media3-exoplayer-hls:1.11.2")
+        implementation("androidx.media3:media3-exoplayer-dash:1.11.2")
+        implementation("androidx.media3:media3-common:1.11.2")
+        implementation("androidx.media3:media3-datasource:1.11.2")
+        implementation("androidx.media3:media3-datasource-okhttp:1.11.2")
+        implementation("androidx.media3:media3-session:1.11.2")
+        implementation("androidx.media3:media3-ui:1.11.2")
         implementation("io.coil-kt:coil-compose:2.7.0")
         implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.26.5")
         implementation("com.google.mlkit:translate:17.0.3")
         implementation("com.google.mlkit:language-id:17.0.6")
         implementation(libs.onnxruntime.android)
-        // Oboe for low-latency audio output (native crossfade engine) - 1.9.0+ for 16KB page alignment
+        // Oboe 1.11.2 for low-latency audio output (native MixBus engine, 16KB ELF aligned)
         implementation(libs.oboe)
     }

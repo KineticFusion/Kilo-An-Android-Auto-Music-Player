@@ -2,12 +2,16 @@ package com.example.kilo.domain.audio
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioMixerAttributes
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import com.example.kilo.playback.NativeAudioEngine
+import com.example.kilo.playback.engine.KiloEngineLog
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -39,7 +43,7 @@ object AudioUpscalerManager {
     private val _signalPath = MutableStateFlow(SignalPathInfo())
     val signalPath: StateFlow<SignalPathInfo> = _signalPath.asStateFlow()
 
-    private val _upscalerEnabled = MutableStateFlow(true)
+    private val _upscalerEnabled = MutableStateFlow(false) // OFF by default for crystal-clear Spotify/BitChord parity
     val upscalerEnabled: StateFlow<Boolean> = _upscalerEnabled.asStateFlow()
 
     private val _eqBandsDb = MutableStateFlow(FloatArray(NativeAudioEngine.EQ_BAND_COUNT))
@@ -53,6 +57,18 @@ object AudioUpscalerManager {
 
     private val _cacheFormat = MutableStateFlow(OfflineCacheFormat.ORIGINAL_STREAM)
     val cacheFormat: StateFlow<OfflineCacheFormat> = _cacheFormat.asStateFlow()
+
+    /** True when zero DSP is active so PCM passes bit-accurately untouched (Spotify/BitChord parity). */
+    fun isTransparentBypassActive(): Boolean {
+        if (_upscalerEnabled.value) return false
+        if (_reverbMix.value > 0.001f) return false
+        if (_vibePreset.value != AudioLabVibePreset.OFF) return false
+        val bands = _eqBandsDb.value
+        for (i in bands.indices) {
+            if (abs(bands[i]) > 0.05f) return false
+        }
+        return true
+    }
 
     fun setUpscalerEnabled(enabled: Boolean) {
         _upscalerEnabled.value = enabled
@@ -108,9 +124,11 @@ object AudioUpscalerManager {
         sampleRateHz: Int = 48000
     ) {
         val usbConnected = applyUsbDacBitPerfect(context, isLosslessNative, sampleRateHz)
+        ensureDeviceCallbackRegistered(context)
         val upscaling = _upscalerEnabled.value && !isLosslessNative
         runCatching {
             com.example.kilo.playback.FatLlamaAudioProcessor.ensureNativeLoaded()
+            NativeAudioEngine.setBitPerfectBypass(usbConnected && isLosslessNative)
             NativeAudioEngine.nativeConfigureUpscaler(sampleRateHz, isLosslessNative, upscaling)
         }
         val sourceLabel = when {
@@ -134,6 +152,40 @@ object AudioUpscalerManager {
             isBitPerfect = isLosslessNative,
             isUsbDacConnected = usbConnected
         )
+    }
+
+    @Volatile
+    private var deviceCallbackRegistered = false
+
+    private fun ensureDeviceCallbackRegistered(context: Context) {
+        if (deviceCallbackRegistered) return
+        val am = context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        synchronized(this) {
+            if (deviceCallbackRegistered) return
+            deviceCallbackRegistered = true
+            am.registerAudioDeviceCallback(object : AudioDeviceCallback() {
+                override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
+                    val usbRemoved = removedDevices.any {
+                        it.type == AudioDeviceInfo.TYPE_USB_DEVICE || it.type == AudioDeviceInfo.TYPE_USB_HEADSET
+                    }
+                    if (usbRemoved) {
+                        val cur = _signalPath.value
+                        if (cur.isUsbDacConnected) {
+                            KiloEngineLog.info("USB-C DAC hot-unplugged: falling back cleanly from Bit-Perfect to MixBus DSP")
+                            NativeAudioEngine.setBitPerfectBypass(false)
+                            val upscaling = _upscalerEnabled.value
+                            runCatching { NativeAudioEngine.nativeConfigureUpscaler(48000, false, upscaling) }
+                            _signalPath.value = cur.copy(
+                                isUsbDacConnected = false,
+                                isBitPerfect = false,
+                                dspLabel = if (upscaling) "FatLlama 24-bit/96kHz" else "Direct PCM",
+                                outputLabel = "48kHz / 24-bit"
+                            )
+                        }
+                    }
+                }
+            }, Handler(Looper.getMainLooper()))
+        }
     }
 
     fun applyUsbDacBitPerfect(context: Context, preferBitPerfect: Boolean, sampleRateHz: Int = 96000): Boolean {

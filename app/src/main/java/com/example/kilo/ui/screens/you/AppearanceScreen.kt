@@ -46,6 +46,8 @@ import com.example.kilo.models.HomeLayout
 import com.example.kilo.models.PlayerStyle
 import com.example.kilo.ui.components.GlassCard
 import com.example.kilo.ui.design.LocalKiloDesign
+import com.example.kilo.ui.sunpop.LocalSunpopPalette
+import androidx.compose.ui.graphics.luminance
 
 /**
  * Live Interactive Appearance Hub (PRD Phase 4, Section 5).
@@ -59,7 +61,7 @@ import com.example.kilo.ui.design.LocalKiloDesign
 @Composable
 fun AppearanceScreen(vm: MainViewModel) {
     val state by vm.state.collectAsState()
-    val design = LocalKiloDesign.current
+    val p = LocalSunpopPalette.current
     val currentTheme = AppTheme.fromId(state.activeSkin.name)
     val currentStyle = PlayerStyle.fromId(state.selectedPlayerStyleId)
     val currentLayout = HomeLayout.fromId(state.homeLayoutId)
@@ -67,7 +69,7 @@ fun AppearanceScreen(vm: MainViewModel) {
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(currentTheme.canvasBg)
+            .background(p.canvas)
             .padding(16.dp),
         contentPadding = PaddingValues(bottom = 80.dp)
     ) {
@@ -75,7 +77,7 @@ fun AppearanceScreen(vm: MainViewModel) {
         item {
             Text(
                 text = "Live Preview",
-                color = currentTheme.primaryAccent,
+                color = p.ctaFill,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 1.sp
@@ -174,10 +176,12 @@ private fun LivePreviewStage(
     style: PlayerStyle,
     layout: HomeLayout
 ) {
+    val p = LocalSunpopPalette.current
+    val onAccent = if (theme.primaryAccent.luminance() > 0.55f) Color(0xFF151826) else Color.White
     GlassCard(
         cornerRadius = 20.dp,
-        tintColor = theme.glassSurface.copy(alpha = 0.85f),
-        borderColor = theme.glassBorder,
+        tintColor = p.glassFill,
+        borderColor = p.rimBottom,
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -188,7 +192,7 @@ private fun LivePreviewStage(
             ) {
                 Text(
                     text = "Kilo • ${theme.title}",
-                    color = theme.primaryAccent,
+                    color = p.ctaFill,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold
                 )
@@ -198,7 +202,7 @@ private fun LivePreviewStage(
                         .background(theme.primaryAccent)
                         .padding(horizontal = 8.dp, vertical = 4.dp)
                 ) {
-                    Text(style.title, color = Color.Black, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text(style.title, color = onAccent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                 }
             }
             Spacer(modifier = Modifier.height(12.dp))
@@ -211,8 +215,8 @@ private fun LivePreviewStage(
                 )
                 Spacer(modifier = Modifier.width(12.dp))
                 Column {
-                    Text("Sample Track", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    Text("Artist • ${layout.title}", color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp)
+                    Text("Sample Track", color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text("Artist • ${layout.title}", color = p.mutedInk, fontSize = 11.sp)
                 }
             }
         }
@@ -226,10 +230,11 @@ private fun ThemeSwatchCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val p = LocalSunpopPalette.current
     GlassCard(
         cornerRadius = 14.dp,
-        tintColor = theme.glassSurface,
-        borderColor = if (isSelected) theme.primaryAccent else theme.glassBorder,
+        tintColor = if (isSelected) theme.primaryAccent.copy(alpha = 0.16f) else p.glassFill,
+        borderColor = if (isSelected) theme.primaryAccent else p.rimBottom,
         onClick = onClick,
         modifier = modifier.height(84.dp)
     ) {
@@ -246,7 +251,7 @@ private fun ThemeSwatchCard(
             Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = theme.title,
-                color = Color.White,
+                color = p.ink,
                 fontSize = 11.sp,
                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                 maxLines = 1
@@ -262,10 +267,11 @@ private fun PlayerStyleCard(
     theme: AppTheme,
     onClick: () -> Unit
 ) {
+    val p = LocalSunpopPalette.current
     GlassCard(
         cornerRadius = 14.dp,
-        tintColor = if (isSelected) theme.primaryAccent.copy(alpha = 0.18f) else theme.glassSurface,
-        borderColor = if (isSelected) theme.primaryAccent else theme.glassBorder,
+        tintColor = if (isSelected) p.ctaFill.copy(alpha = 0.14f) else p.glassFill,
+        borderColor = if (isSelected) p.ctaFill else p.rimBottom,
         onClick = onClick,
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -275,11 +281,11 @@ private fun PlayerStyleCard(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(style.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                Text(style.description, color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp)
+                Text(style.title, color = p.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Text(style.description, color = p.mutedInk, fontSize = 11.sp)
             }
             if (isSelected) {
-                Icon(Icons.Filled.Check, contentDescription = "Selected", tint = theme.primaryAccent, modifier = Modifier.size(20.dp))
+                Icon(Icons.Filled.Check, contentDescription = "Selected", tint = p.ctaFill, modifier = Modifier.size(20.dp))
             }
         }
     }
@@ -292,10 +298,11 @@ private fun HomeLayoutCard(
     theme: AppTheme,
     onClick: () -> Unit
 ) {
+    val p = LocalSunpopPalette.current
     GlassCard(
         cornerRadius = 14.dp,
-        tintColor = if (isSelected) theme.primaryAccent.copy(alpha = 0.18f) else theme.glassSurface,
-        borderColor = if (isSelected) theme.primaryAccent else theme.glassBorder,
+        tintColor = if (isSelected) p.ctaFill.copy(alpha = 0.14f) else p.glassFill,
+        borderColor = if (isSelected) p.ctaFill else p.rimBottom,
         onClick = onClick,
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -305,11 +312,11 @@ private fun HomeLayoutCard(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(layout.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                Text(layout.description, color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp)
+                Text(layout.title, color = p.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Text(layout.description, color = p.mutedInk, fontSize = 11.sp)
             }
             if (isSelected) {
-                Icon(Icons.Filled.Check, contentDescription = "Selected", tint = theme.primaryAccent, modifier = Modifier.size(20.dp))
+                Icon(Icons.Filled.Check, contentDescription = "Selected", tint = p.ctaFill, modifier = Modifier.size(20.dp))
             }
         }
     }

@@ -40,6 +40,6 @@ class SessionPersistence(context: Context) {
 
     private companion object {
         const val TAG = "KiloSessionPersistence"
-        const val MAX_TRACKS = 100
+        const val MAX_TRACKS = 50 // LastPlaybackSnapshot capped at 50 canonical track IDs
     }
 }

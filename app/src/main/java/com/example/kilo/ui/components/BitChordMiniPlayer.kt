@@ -37,6 +37,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -50,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.kilo.ui.design.LocalKiloDesign
+import com.example.kilo.ui.sunpop.LocalSunpopPalette
 import kotlin.math.roundToInt
 
 /**
@@ -79,23 +82,24 @@ fun BitChordMiniPlayer(
     onExpandClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val design = LocalKiloDesign.current
-    val accent = design.accent
+    val p = LocalSunpopPalette.current
+    val accent = p.ctaFill
     var dragOffsetX by remember { mutableFloatStateOf(0f) }
     val animatedOffsetX by animateFloatAsState(targetValue = dragOffsetX, label = "swipe_offset")
 
-    val capsuleShape = RoundedCornerShape(22.dp)
+    val capsuleShape = RoundedCornerShape(24.dp)
     val haptics = LocalHapticFeedback.current
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp)
-            .height(64.dp)
+            .height(66.dp)
             .offset { IntOffset(animatedOffsetX.roundToInt(), 0) }
+            .shadow(12.dp, capsuleShape, ambientColor = p.floorShadow, spotColor = p.floorShadow)
             .clip(capsuleShape)
-            .background(design.surface.copy(alpha = 0.92f))
-            .border(1.dp, Color.White.copy(alpha = 0.12f), capsuleShape)
+            .background(p.glassFill)
+            .border(1.25.dp, Brush.verticalGradient(listOf(p.rimTop, p.rimBottom)), capsuleShape)
             .pointerInput(Unit) {
                 detectHorizontalDragGestures(
                     onDragEnd = {
@@ -129,7 +133,8 @@ fun BitChordMiniPlayer(
                 modifier = Modifier
                     .size(48.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(design.surface)
+                    .background(p.elevated)
+                    .border(1.5.dp, if (p.isDark) p.cardBorder else Color.White, RoundedCornerShape(14.dp))
             )
 
             Spacer(modifier = Modifier.width(12.dp))
@@ -141,7 +146,7 @@ fun BitChordMiniPlayer(
             ) {
                 Text(
                     text = trackTitle.ifBlank { "Nothing Playing" },
-                    color = design.foreground,
+                    color = p.ink,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
@@ -149,7 +154,7 @@ fun BitChordMiniPlayer(
                 )
                 Text(
                     text = trackArtist.ifBlank { "Select a song" },
-                    color = design.muted,
+                    color = p.mutedInk,
                     fontSize = 12.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -164,7 +169,7 @@ fun BitChordMiniPlayer(
                 Icon(
                     imageVector = Icons.Outlined.VideoLibrary,
                     contentDescription = "Video Mode",
-                    tint = if (isVideoMode) accent else design.muted,
+                    tint = if (isVideoMode) accent else p.mutedInk,
                     modifier = Modifier.size(19.dp)
                 )
             }
@@ -188,7 +193,7 @@ fun BitChordMiniPlayer(
                 Icon(
                     imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                     contentDescription = if (isPlaying) "Pause" else "Play",
-                    tint = design.foreground,
+                    tint = p.ink,
                     modifier = Modifier.size(22.dp)
                 )
             }
@@ -200,7 +205,7 @@ fun BitChordMiniPlayer(
                 Icon(
                     imageVector = Icons.Filled.SkipNext,
                     contentDescription = "Next",
-                    tint = design.muted,
+                    tint = p.mutedInk,
                     modifier = Modifier.size(20.dp)
                 )
             }

@@ -46,6 +46,13 @@ object AndroidAutoRepository {
     ) {
         MainThreadPlayerGateway.dispatch("android_auto", "resume_on_connect") { player ->
             if (player.isPlaying || player.playWhenReady) return@dispatch
+            val appContext = player.applicationLooper?.let { com.example.kilo.KiloApplication.appContextOrNull }
+            if (appContext != null && !com.example.kilo.playback.engine.PlaybackIntentGuard.isResumeOnBluetoothConnectEnabled(appContext)) {
+                com.example.kilo.playback.engine.KiloEngineLog.intentGuardBlocked(
+                    "android_auto_resume_on_connect", "resume_on_bluetooth_connect_off"
+                )
+                return@dispatch
+            }
             if (player.mediaItemCount == 0) {
                 val (items, position) = fallbackItems()
                 if (items.isNotEmpty()) {

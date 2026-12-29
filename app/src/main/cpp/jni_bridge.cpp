@@ -25,6 +25,8 @@ extern "C" {
 JNIEXPORT jboolean JNICALL
 Java_com_example_kilo_playback_NativeAudioEngine_nativeInit(JNIEnv* env, jclass clazz,
                                                             jint sampleRate, jint channelCount) {
+    (void)env;
+    (void)clazz;
     std::lock_guard<std::mutex> lock(gMixerMutex);
     if (gMixer) {
         LOGD("NativeAudioEngine already initialized");
@@ -32,15 +34,80 @@ Java_com_example_kilo_playback_NativeAudioEngine_nativeInit(JNIEnv* env, jclass 
     }
 
     gMixer = new NativeMixer();
-    bool success = gMixer->initialize(sampleRate, channelCount);
+    // Zero-Idle: initialize mixer lazily without spinning Oboe stream until playback starts!
+    bool success = gMixer->initialize(sampleRate, channelCount, /* openStreamImmediately = */ false);
     if (!success) {
         delete gMixer;
         gMixer = nullptr;
         LOGE("NativeAudioEngine initialization failed");
         return JNI_FALSE;
     }
-    LOGD("NativeAudioEngine initialized successfully");
+    LOGD("NativeAudioEngine initialized lazily (Zero-Idle ready)");
     return JNI_TRUE;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_example_kilo_playback_NativeAudioEngine_nativeEnsureStreamStarted(JNIEnv* env, jclass clazz) {
+    (void)env;
+    (void)clazz;
+    std::lock_guard<std::mutex> lock(gMixerMutex);
+    if (!gMixer) return JNI_FALSE;
+    return gMixer->ensureStreamStarted() ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_example_kilo_playback_NativeAudioEngine_nativeSuspendIfIdle(JNIEnv* env, jclass clazz, jlong idleGraceMs) {
+    (void)env;
+    (void)clazz;
+    std::lock_guard<std::mutex> lock(gMixerMutex);
+    if (!gMixer) return JNI_FALSE;
+    return gMixer->suspendStreamIfIdle(static_cast<int64_t>(idleGraceMs)) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
+Java_com_example_kilo_playback_NativeAudioEngine_nativeNotifyPlaybackActive(JNIEnv* env, jclass clazz, jboolean active) {
+    (void)env;
+    (void)clazz;
+    if (!gMixer) return;
+    gMixer->notifyPlaybackActive(active == JNI_TRUE);
+}
+
+JNIEXPORT jint JNICALL
+Java_com_example_kilo_playback_NativeAudioEngine_nativeGetOboeState(JNIEnv* env, jclass clazz) {
+    (void)env;
+    (void)clazz;
+    if (!gMixer) return 0; // Closed
+    return gMixer->getOboeState();
+}
+
+JNIEXPORT void JNICALL
+Java_com_example_kilo_playback_NativeAudioEngine_nativeCancelCrossfade(JNIEnv* env, jclass clazz) {
+    (void)env;
+    (void)clazz;
+    if (!gMixer) return;
+    gMixer->cancelCrossfade();
+}
+
+JNIEXPORT void JNICALL
+Java_com_example_kilo_playback_NativeAudioEngine_nativeSetBitPerfectBypass(JNIEnv* env, jclass clazz, jboolean bypass) {
+    (void)env;
+    (void)clazz;
+    if (!gMixer) return;
+    gMixer->setBitPerfectBypass(bypass == JNI_TRUE);
+}
+
+JNIEXPORT jint JNICALL
+Java_com_example_kilo_playback_NativeAudioEngine_nativePushPcm16(JNIEnv* env, jclass clazz,
+                                                                 jint deckId, jshortArray buffer,
+                                                                 jint numFrames) {
+    (void)clazz;
+    if (!gMixer || !buffer || numFrames <= 0) return 0;
+    void* elements = env->GetPrimitiveArrayCritical(buffer, nullptr);
+    if (!elements) return -1;
+    DeckId deck = (deckId == JNI_DECK_A) ? DeckId::A : DeckId::B;
+    size_t written = gMixer->pushPcm16(deck, static_cast<const int16_t*>(elements), static_cast<size_t>(numFrames));
+    env->ReleasePrimitiveArrayCritical(buffer, elements, JNI_ABORT);
+    return static_cast<jint>(written);
 }
 
 JNIEXPORT void JNICALL
@@ -147,14 +214,23 @@ Java_com_example_kilo_playback_NativeAudioEngine_nativeSetVocalLevel(JNIEnv* env
 JNIEXPORT void JNICALL
 Java_com_example_kilo_playback_NativeAudioEngine_nativeConfigureUpscaler(
         JNIEnv* env, jclass clazz, jint sourceRate, jboolean bitPerfectPassthrough, jboolean enabled) {
-    std::lock_guard<std::mutex> lock(gDspMutex);
-    gUpscaler.configure(sourceRate, bitPerfectPassthrough == JNI_TRUE, enabled == JNI_TRUE);
-    gDspSuite.configure(sourceRate > 0 ? sourceRate : 48000);
+    (void)env;
+    (void)clazz;
+    const int32_t outRate = gMixer ? gMixer->getSampleRate() : 48000;
+    {
+        std::lock_guard<std::mutex> lock(gDspMutex);
+        gUpscaler.configure(sourceRate, bitPerfectPassthrough == JNI_TRUE, enabled == JNI_TRUE, outRate);
+        gDspSuite.configure(outRate > 0 ? outRate : 48000);
+    }
+    if (gMixer) {
+        gMixer->configureUpscaler(sourceRate, bitPerfectPassthrough == JNI_TRUE, enabled == JNI_TRUE);
+    }
 }
 
 JNIEXPORT void JNICALL
 Java_com_example_kilo_playback_NativeAudioEngine_nativeProcessDspBlock(
         JNIEnv* env, jclass clazz, jfloatArray stereoInterleaved, jint numFrames) {
+    (void)clazz;
     if (!stereoInterleaved || numFrames <= 0) return;
     std::lock_guard<std::mutex> lock(gDspMutex);
     void* ptr = env->GetPrimitiveArrayCritical(stereoInterleaved, nullptr);
@@ -168,29 +244,49 @@ Java_com_example_kilo_playback_NativeAudioEngine_nativeProcessDspBlock(
 JNIEXPORT void JNICALL
 Java_com_example_kilo_playback_NativeAudioEngine_nativeSetAudioLabEqBand(
         JNIEnv* env, jclass clazz, jint band, jfloat gainDb) {
-    std::lock_guard<std::mutex> lock(gDspMutex);
-    gDspSuite.setEqBandDb(band, gainDb);
+    (void)env;
+    (void)clazz;
+    {
+        std::lock_guard<std::mutex> lock(gDspMutex);
+        gDspSuite.setEqBandDb(band, gainDb);
+    }
+    if (gMixer) gMixer->setEqBandDb(band, gainDb);
 }
 
 JNIEXPORT void JNICALL
 Java_com_example_kilo_playback_NativeAudioEngine_nativeSetAudioLabReverb(
         JNIEnv* env, jclass clazz, jfloat mix) {
-    std::lock_guard<std::mutex> lock(gDspMutex);
-    gDspSuite.setReverbMix(mix);
+    (void)env;
+    (void)clazz;
+    {
+        std::lock_guard<std::mutex> lock(gDspMutex);
+        gDspSuite.setReverbMix(mix);
+    }
+    if (gMixer) gMixer->setReverbMix(mix);
 }
 
 JNIEXPORT void JNICALL
 Java_com_example_kilo_playback_NativeAudioEngine_nativeSetAudioLabVibe(
         JNIEnv* env, jclass clazz, jint presetId) {
-    std::lock_guard<std::mutex> lock(gDspMutex);
-    gDspSuite.setVibePreset(presetId);
+    (void)env;
+    (void)clazz;
+    {
+        std::lock_guard<std::mutex> lock(gDspMutex);
+        gDspSuite.setVibePreset(presetId);
+    }
+    if (gMixer) gMixer->setVibePreset(presetId);
 }
 
 JNIEXPORT void JNICALL
 Java_com_example_kilo_playback_NativeAudioEngine_nativeSetHighwayBoostDb(
         JNIEnv* env, jclass clazz, jfloat boostDb) {
-    std::lock_guard<std::mutex> lock(gDspMutex);
-    gDspSuite.setHighwayBoostDb(boostDb);
+    (void)env;
+    (void)clazz;
+    {
+        std::lock_guard<std::mutex> lock(gDspMutex);
+        gDspSuite.setHighwayBoostDb(boostDb);
+    }
+    if (gMixer) gMixer->setHighwayBoostDb(boostDb);
 }
 
 JNIEXPORT jboolean JNICALL

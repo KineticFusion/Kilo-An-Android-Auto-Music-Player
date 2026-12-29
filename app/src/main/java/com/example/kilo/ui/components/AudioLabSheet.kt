@@ -79,10 +79,13 @@ fun AudioLabBottomSheet(
         }
     }
 
+    val p = com.example.kilo.ui.sunpop.LocalSunpopPalette.current
+    val sheetAccent = p.ctaFill
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF0D1626),
-        contentColor = Color(0xFFF1F5FA)
+        containerColor = p.canvas,
+        contentColor = p.ink
     ) {
         Column(
             modifier = Modifier
@@ -97,11 +100,11 @@ fun AudioLabBottomSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = accent)
-                    Text("Audio Lab", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color(0xFFF1F5FA))
+                    Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = sheetAccent)
+                    Text("Audio Lab", fontSize = 18.sp, fontWeight = FontWeight.Black, color = p.ink)
                 }
                 IconButton(onClick = onDismiss) {
-                    Icon(Icons.Default.Close, contentDescription = "Close", tint = Color(0xFF8E9FB5))
+                    Icon(Icons.Default.Close, contentDescription = "Close", tint = p.mutedInk)
                 }
             }
 
@@ -109,17 +112,17 @@ fun AudioLabBottomSheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Color(0xFF080E18))
-                    .border(1.dp, Color(0x1FB9D7F4), RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(p.elevated)
+                    .border(1.2.dp, p.rimTop, RoundedCornerShape(16.dp))
                     .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Text("SIGNAL PATH INSPECTOR", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = accent, letterSpacing = 1.1.sp)
+                Text("SIGNAL PATH INSPECTOR", fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = sheetAccent, letterSpacing = 1.1.sp)
                 Text(
                     text = signalPath.summary(),
                     fontSize = 12.sp,
-                    color = Color(0xFFCBE2F8),
+                    color = p.ink,
                     style = TextStyle(fontFeatureSettings = "tnum"),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -130,26 +133,26 @@ fun AudioLabBottomSheet(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Color(0x108FB9E0))
-                    .border(1.dp, Color(0x1FB9D7F4), RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(p.elevated)
+                    .border(1.2.dp, p.rimTop, RoundedCornerShape(16.dp))
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-                    Text("FatLlama 24-bit / 96kHz Upscaler", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                    Text("FatLlama 24-bit / 96kHz Upscaler", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = p.ink)
                     Text(
                         if (signalPath.isBitPerfect) "Bit-Perfect Passthrough active for lossless input"
                         else "FFT IST spectral precision + -14 LUFS soft limiter",
                         fontSize = 11.sp,
-                        color = Color(0xFF8E9FB5)
+                        color = p.mutedInk
                     )
                 }
                 Switch(
                     checked = upscalerOn,
                     onCheckedChange = { AudioUpscalerManager.setUpscalerEnabled(it) },
-                    colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFF080E18), checkedTrackColor = accent)
+                    colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = sheetAccent)
                 )
             }
 
@@ -160,9 +163,9 @@ fun AudioLabBottomSheet(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (selected) accent.copy(alpha = 0.20f) else Color(0xFF080E18))
-                            .border(1.dp, if (selected) accent else Color(0x1FB9D7F4), RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(if (selected) sheetAccent.copy(alpha = 0.18f) else p.elevated)
+                            .border(1.dp, if (selected) sheetAccent else p.rimBottom, RoundedCornerShape(14.dp))
                             .clickable { AudioUpscalerManager.setCacheFormat(fmt) }
                             .padding(horizontal = 10.dp, vertical = 8.dp),
                         contentAlignment = Alignment.Center
@@ -170,8 +173,8 @@ fun AudioLabBottomSheet(
                         Text(
                             text = fmt.label,
                             fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (selected) Color(0xFFCBE2F8) else Color(0xFF8E9FB5),
+                            fontWeight = FontWeight.Bold,
+                            color = if (selected) p.ink else p.mutedInk,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -185,15 +188,15 @@ fun AudioLabBottomSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("10-Band Parametric EQ", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                Text("10-Band Parametric EQ", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = p.ink)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = { autoEqLauncher.launch(arrayOf("text/plain", "*/*")) }) {
-                        Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(15.dp), tint = accent)
+                        Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(15.dp), tint = sheetAccent)
                         Spacer(Modifier.width(4.dp))
-                        Text("AutoEQ .txt", fontSize = 11.sp, color = accent)
+                        Text("AutoEQ .txt", fontSize = 11.sp, color = sheetAccent, fontWeight = FontWeight.Bold)
                     }
                     TextButton(onClick = { AudioUpscalerManager.resetEq() }) {
-                        Text("Flat", fontSize = 11.sp, color = Color(0xFF8E9FB5))
+                        Text("Flat", fontSize = 11.sp, color = p.mutedInk)
                     }
                 }
             }
@@ -209,15 +212,15 @@ fun AudioLabBottomSheet(
                         modifier = Modifier.weight(1f),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Text("${gain.toInt()}", fontSize = 9.sp, color = accent, style = TextStyle(fontFeatureSettings = "tnum"))
+                        Text("${gain.toInt()}", fontSize = 9.sp, color = sheetAccent, style = TextStyle(fontFeatureSettings = "tnum"))
                         Slider(
                             value = gain,
                             onValueChange = { AudioUpscalerManager.setEqBand(idx, it) },
                             valueRange = -12f..12f,
                             modifier = Modifier.height(72.dp),
-                            colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent)
+                            colors = SliderDefaults.colors(thumbColor = sheetAccent, activeTrackColor = sheetAccent)
                         )
-                        Text(freq, fontSize = 9.sp, color = Color(0xFF8E9FB5), maxLines = 1)
+                        Text(freq, fontSize = 9.sp, color = p.mutedInk, maxLines = 1)
                     }
                 }
             }
@@ -225,11 +228,12 @@ fun AudioLabBottomSheet(
             // Slowed + Reverb & Speed
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Slowed + Reverb / Nightcore", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    Text("Slowed + Reverb / Nightcore", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = p.ink)
                     Text(
                         "${String.format("%.2f", state.playbackSpeed)}x \u00B7 ${(reverbMix * 100).toInt()}% Rev",
                         fontSize = 11.sp,
-                        color = accent,
+                        color = sheetAccent,
+                        fontWeight = FontWeight.Bold,
                         style = TextStyle(fontFeatureSettings = "tnum")
                     )
                 }
@@ -237,18 +241,18 @@ fun AudioLabBottomSheet(
                     value = state.playbackSpeed,
                     onValueChange = { vm.setPlaybackSpeed(it) },
                     valueRange = 0.70f..1.35f,
-                    colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent)
+                    colors = SliderDefaults.colors(thumbColor = sheetAccent, activeTrackColor = sheetAccent)
                 )
                 Slider(
                     value = reverbMix,
                     onValueChange = { AudioUpscalerManager.setReverbMix(it) },
                     valueRange = 0f..0.65f,
-                    colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent)
+                    colors = SliderDefaults.colors(thumbColor = sheetAccent, activeTrackColor = sheetAccent)
                 )
             }
 
             // DSP Vibe Presets
-            Text("DSP Vibe Presets", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            Text("DSP Vibe Presets", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = p.ink)
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -259,30 +263,31 @@ fun AudioLabBottomSheet(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(999.dp))
-                            .background(if (selected) accent.copy(alpha = 0.22f) else Color(0xFF080E18))
-                            .border(1.dp, if (selected) accent else Color(0x1FB9D7F4), RoundedCornerShape(999.dp))
+                            .background(if (selected) sheetAccent else p.elevated)
+                            .border(1.dp, if (selected) Color.White.copy(alpha = 0.5f) else p.rimBottom, RoundedCornerShape(999.dp))
                             .clickable { AudioUpscalerManager.setVibePreset(preset) }
                             .padding(horizontal = 12.dp, vertical = 6.dp)
                     ) {
                         Text(
                             text = preset.label,
                             fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (selected) Color(0xFFCBE2F8) else Color(0xFF8E9FB5)
+                            fontWeight = FontWeight.Bold,
+                            color = if (selected) Color.White else p.mutedInk
                         )
                     }
                 }
             }
 
-            // Live Mashup Deck quick trigger
+            // Live Mashup Deck quick trigger (lazy-loads ONNX only when opened)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Color(0xFF080E18))
-                    .border(1.dp, Color(0x1FB9D7F4), RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(p.elevated)
+                    .border(1.2.dp, p.rimTop, RoundedCornerShape(16.dp))
                     .clickable {
                         vm.setSingMode(true)
+                        com.example.kilo.playback.engine.KiloEngineLog.deckBState("REQUESTED", "mashup_deck_open")
                         Toast.makeText(context, "Mashup Deck: Sing Mode stem split active", Toast.LENGTH_SHORT).show()
                     }
                     .padding(horizontal = 14.dp, vertical = 12.dp),
@@ -290,14 +295,14 @@ fun AudioLabBottomSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Live Mashup Deck", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
-                    Text("Pair active Track A vocals with Track B instrumental", fontSize = 11.sp, color = Color(0xFF8E9FB5))
+                    Text("Live Mashup Deck", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = p.ink)
+                    Text("Pair active Track A vocals with Track B instrumental", fontSize = 11.sp, color = p.mutedInk)
                 }
-                Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, tint = accent)
+                Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, tint = sheetAccent)
             }
 
             // Skip the Bad Verse Trimmer
-            Text("Skip the Bad Verse (Non-Destructive)", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            Text("Skip the Bad Verse (Non-Destructive)", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = p.ink)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -329,7 +334,7 @@ fun AudioLabBottomSheet(
                             }
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color(0xFF080E18))
+                    colors = ButtonDefaults.buttonColors(containerColor = sheetAccent, contentColor = Color.White)
                 ) {
                     Text("Add", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 }
@@ -343,7 +348,7 @@ fun AudioLabBottomSheet(
                     Text(
                         "Skip ${z.startMs / 1000}s \u2192 ${z.endMs / 1000}s",
                         fontSize = 12.sp,
-                        color = Color(0xFFCBE2F8),
+                        color = p.ink,
                         style = TextStyle(fontFeatureSettings = "tnum")
                     )
                     TextButton(onClick = {
@@ -352,7 +357,7 @@ fun AudioLabBottomSheet(
                             skipZones = KiloV38Database.get(context).dao().getSkipZones(trackKey)
                         }
                     }) {
-                        Text("Remove", fontSize = 11.sp, color = Color(0xFFFF8A80))
+                        Text("Remove", fontSize = 11.sp, color = Color(0xFFE53935))
                     }
                 }
             }

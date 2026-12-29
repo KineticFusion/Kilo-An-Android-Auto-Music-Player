@@ -27,10 +27,19 @@
 
 ## ✨ Features
 
-### 🔊 **C++20 24-Bit/96kHz Upscaler & Streaming FLAC**
-FatLlama-inspired real-time & offline audio upscaling in native C++20:
-- **Band-limited 2x sinc + IST DSP** — Enhances lossy streams to 24-bit/96kHz (or 88.2kHz) with `-14 LUFS` soft-knee limiting
-- **Streaming FLAC export** — `< 2 MB` peak RAM, 256-entry CRC-16 LUT, Vorbis tags, and automatic track hot-swap
+### 🌞 **v3.9.0 Sunpop Design System & Inverted Orbit Layout**
+- **15 Official Sunpop Themes** (`01 · Sunpop Classic` through `15 · Paper Sticker`), light-first default with optional `12 · Twilight Pop` night/headlights mode
+- **Inverted Orbit Layout (New Default)** — Thumb-first hierarchy with an expandable/minimizable **Spine Rail** (`Home · Explore · Library · You`), fanned `01–06` Mix Deck, **Spark (4+1)** Discovery Bento, **Speed Dial 2×2**, merged **Now Spinning** stage, and bottom Floor Omnibox (`KILO` Quick Hub · Search · `SPARK`)
+- **3 Selectable App Layouts** — Switch anytime in **Appearance** between `Inverted Orbit`, `Classic Sunpop`, and `Original KILO`
+- **Sunpop Player Styles Studio** — 5 signature Sunpop player styles, 15 theme-matched decks, custom HEX accents, **Sing Mode**, **Sunpop Lyrics**, and restored **⋮** three-dot song actions
+- **15 Sunpop Android Auto Themes** — Off-screen `SunpopAaArtworkBaker`, Auto-Night `TWILIGHT_POP` switch, and widescreen `CarModeCockpitScreen`
+- **Layout-Aware Navigation Tour** — Fast `175 ms` spotlight tour matching your active layout preset
+
+### 🔊 **C++20 Split-Plane Engine, 24-Bit/96kHz Upscaler & Streaming FLAC**
+Media3 `1.11.2` control plane paired with an **Oboe `1.11.2`** (16 KB ELF aligned) C++20 MixBus:
+- **Canonical `kilo://track/{id}` URIs** + `PlaybackIntentGuard` + fast Android Auto `onPlaybackResumption()`
+- **Bit-accurate default car audio** — Transparent bypass active by default; toggle the FatLlama-inspired 2x sinc + IST DSP upscaler on anytime for 24-bit/96kHz enhancement
+- **Zero-Idle stream shutdown** — Cleanly stops and closes Oboe when paused or when the app is swiped away
 - **Playlist & Queue Batch Preloading** — 3-worker parallel pipeline to preload entire playlists or queues as 24-bit FLAC for `0ms` offline Android Auto playback
 - **Audio Lab & Live Art** — 10-band Parametric EQ + AutoEQ `.txt` import, Slowed+Reverb, Bad-Verse Trimmer, Mashup Deck, and 60/120fps animated Live Art canvas
 

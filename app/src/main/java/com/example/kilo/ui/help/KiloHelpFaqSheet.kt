@@ -46,10 +46,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.kilo.ui.sunpop.LocalSunpopPalette
 
 private data class FaqItem(
     val id: String,
@@ -181,11 +183,15 @@ fun KiloHelpFaqSheet(
         }
     }
 
+    val p = LocalSunpopPalette.current
+    val sheetAccent = if (accent == Color.Unspecified) p.ctaFill else accent
+    val onAccent = if (sheetAccent.luminance() > 0.55f) Color(0xFF151826) else Color.White
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color(0xFF0E1017),
-        contentColor = Color.White
+        containerColor = p.elevated,
+        contentColor = p.ink
     ) {
         Column(
             modifier = Modifier
@@ -203,36 +209,36 @@ fun KiloHelpFaqSheet(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Help & FAQ",
-                        color = Color.White,
+                        color = p.ink,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.ExtraBold
                     )
                     Text(
                         text = "Answers for Hybrid Playback, Android Auto, Spotify & Karaoke",
-                        color = Color(0xFF94A3B8),
+                        color = p.mutedInk,
                         fontSize = 12.sp
                     )
                 }
                 IconButton(onClick = onDismiss) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Close", tint = Color.White)
+                    Icon(Icons.Rounded.Close, contentDescription = "Close", tint = p.ink)
                 }
             }
 
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = { Text("Search questions or keywords\u2026", color = Color(0xFF64748B), fontSize = 13.sp) },
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = accent) },
+                placeholder = { Text("Search questions or keywords\u2026", color = p.mutedInk, fontSize = 13.sp) },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = sheetAccent) },
                 singleLine = true,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(16.dp),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = accent,
-                    unfocusedBorderColor = Color.White.copy(alpha = 0.14f),
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color.White,
-                    cursorColor = accent,
-                    focusedContainerColor = Color.White.copy(alpha = 0.05f),
-                    unfocusedContainerColor = Color.White.copy(alpha = 0.04f)
+                    focusedBorderColor = sheetAccent,
+                    unfocusedBorderColor = p.rimBottom,
+                    focusedTextColor = p.ink,
+                    unfocusedTextColor = p.ink,
+                    cursorColor = sheetAccent,
+                    focusedContainerColor = p.glassFill,
+                    unfocusedContainerColor = p.glassFill
                 ),
                 modifier = Modifier.fillMaxWidth()
             )
@@ -246,13 +252,14 @@ fun KiloHelpFaqSheet(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(999.dp))
-                            .background(if (active) accent else Color.White.copy(alpha = 0.07f))
+                            .background(if (active) sheetAccent else p.glassFill)
+                            .border(1.dp, if (active) sheetAccent else p.rimBottom, RoundedCornerShape(999.dp))
                             .clickable { selectedCategory = cat }
                             .padding(horizontal = 12.dp, vertical = 6.dp)
                     ) {
                         Text(
                             text = cat,
-                            color = if (active) Color.Black else Color.White,
+                            color = if (active) onAccent else p.ink,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -276,12 +283,12 @@ fun KiloHelpFaqSheet(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(Color.White.copy(alpha = 0.05f))
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(p.glassFill)
                             .border(
                                 1.dp,
-                                if (item.pinned) accent.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.1f),
-                                RoundedCornerShape(16.dp)
+                                if (item.pinned) sheetAccent.copy(alpha = 0.55f) else p.rimBottom,
+                                RoundedCornerShape(18.dp)
                             )
                             .clickable {
                                 expandedIds = if (isExpanded) expandedIds - item.id else expandedIds + item.id
@@ -298,10 +305,10 @@ fun KiloHelpFaqSheet(
                                     Box(
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(999.dp))
-                                            .background(accent.copy(alpha = 0.2f))
+                                            .background(sheetAccent.copy(alpha = 0.18f))
                                             .padding(horizontal = 8.dp, vertical = 3.dp)
                                     ) {
-                                        Text("Most Asked", color = accent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                        Text("Most Asked", color = sheetAccent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                                     }
                                 }
                                 if (item.safeBadge) {
@@ -316,10 +323,10 @@ fun KiloHelpFaqSheet(
                                         Icon(
                                             Icons.Rounded.VerifiedUser,
                                             contentDescription = null,
-                                            tint = Color(0xFF34D399),
+                                            tint = Color(0xFF059669),
                                             modifier = Modifier.size(12.dp)
                                         )
-                                        Text("100% Safe", color = Color(0xFF34D399), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                        Text("100% Safe", color = Color(0xFF059669), fontSize = 10.sp, fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }
@@ -332,7 +339,7 @@ fun KiloHelpFaqSheet(
                         ) {
                             Text(
                                 text = item.question,
-                                color = Color.White,
+                                color = p.ink,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.weight(1f)
@@ -340,7 +347,7 @@ fun KiloHelpFaqSheet(
                             Icon(
                                 imageVector = Icons.Rounded.ExpandMore,
                                 contentDescription = null,
-                                tint = Color(0xFF94A3B8),
+                                tint = p.mutedInk,
                                 modifier = Modifier.graphicsLayer { rotationZ = chevronRotation }
                             )
                         }
@@ -349,7 +356,7 @@ fun KiloHelpFaqSheet(
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Text(
                                     text = item.answer,
-                                    color = Color(0xFFCBD5E1),
+                                    color = p.mutedInk,
                                     fontSize = 13.sp,
                                     lineHeight = 19.sp
                                 )
@@ -357,10 +364,10 @@ fun KiloHelpFaqSheet(
                                     Button(
                                         onClick = { item.onAction.invoke(context) },
                                         colors = ButtonDefaults.buttonColors(
-                                            containerColor = accent,
-                                            contentColor = Color.Black
+                                            containerColor = sheetAccent,
+                                            contentColor = onAccent
                                         ),
-                                        shape = RoundedCornerShape(12.dp)
+                                        shape = RoundedCornerShape(14.dp)
                                     ) {
                                         Text(item.actionLabel, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                     }

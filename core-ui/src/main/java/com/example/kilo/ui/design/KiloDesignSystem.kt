@@ -2,10 +2,12 @@ package com.example.kilo.ui.design
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.TextUnit
@@ -78,14 +80,32 @@ fun KiloTheme(
         foreground = spec.foreground,
         muted = spec.muted
     )
-    val colorScheme = darkColorScheme(
-        primary = tokens.accent,
-        secondary = tokens.accent,
-        background = tokens.background,
-        surface = tokens.surface,
-        onBackground = tokens.foreground,
-        onSurface = tokens.foreground
-    )
+    val isLightBg = tokens.background.luminance() > 0.45f
+    val colorScheme = if (isLightBg) {
+        lightColorScheme(
+            primary = tokens.accent,
+            onPrimary = Color.White,
+            secondary = tokens.accent,
+            background = tokens.background,
+            surface = tokens.surface,
+            surfaceVariant = tokens.surface,
+            onBackground = tokens.foreground,
+            onSurface = tokens.foreground,
+            onSurfaceVariant = tokens.muted
+        )
+    } else {
+        darkColorScheme(
+            primary = tokens.accent,
+            onPrimary = Color(0xFF141B2D),
+            secondary = tokens.accent,
+            background = tokens.background,
+            surface = tokens.surface,
+            surfaceVariant = tokens.surface,
+            onBackground = tokens.foreground,
+            onSurface = tokens.foreground,
+            onSurfaceVariant = tokens.muted
+        )
+    }
     CompositionLocalProvider(LocalKiloDesign provides tokens) {
         MaterialTheme(colorScheme = colorScheme, content = content)
     }

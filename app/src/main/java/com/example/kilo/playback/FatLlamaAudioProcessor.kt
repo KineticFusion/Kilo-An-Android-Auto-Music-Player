@@ -24,7 +24,7 @@ class FatLlamaAudioProcessor : BaseAudioProcessor() {
                 if (nativeLoaded) true
                 else runCatching {
                     System.loadLibrary("kilomixer")
-                    NativeAudioEngine.nativeConfigureUpscaler(48000, bitPerfectPassthrough = false, enabled = true)
+                    NativeAudioEngine.nativeConfigureUpscaler(48000, bitPerfectPassthrough = false, enabled = false)
                     nativeLoaded = true
                     true
                 }.getOrDefault(false)
@@ -57,7 +57,8 @@ class FatLlamaAudioProcessor : BaseAudioProcessor() {
         if (numFrames <= 0) return
 
         val outBuf = replaceOutputBuffer(remaining)
-        if (!ready) {
+        // Bit-accurate passthrough when Upscaler + EQ + Reverb + Vibe are all OFF (exact Spotify/BitChord clarity!)
+        if (!ready || com.example.kilo.domain.audio.AudioUpscalerManager.isTransparentBypassActive()) {
             outBuf.put(inputBuffer)
             outBuf.flip()
             return

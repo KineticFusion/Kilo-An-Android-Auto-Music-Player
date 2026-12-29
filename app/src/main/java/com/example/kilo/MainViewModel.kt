@@ -518,6 +518,7 @@ clearSavedLongTrackPosition(ended.videoId.ifBlank { ended.id })
 if (!ended.id.startsWith("karaoke_rec_") && !ended.album.equals("Karaoke Recording", ignoreCase = true)) {
     PlayedSongHistory.recordSignal(ended, "complete")
     PlayedSongHistory.record(ended)
+    com.example.kilo.discovery.spark.SparkDiscoveryEngine.recordPositiveSignal(ended)
 }
 refreshCompanionFeatures()
 refreshWeeklyRecap()
@@ -687,9 +688,10 @@ com.example.kilo.domain.audio.AudioUpscalerManager.configureForTrack(
         }
         clearLyricsTranslationState()
         clearRomanizationState()
-// An automatic transition means the user was listening through the previous track.
-// Keep playback intent across track boundaries, including when a stream briefly buffers.
-if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && !stopAfterCurrentTrack) MainThreadPlayerGateway.play()
+// An automatic transition preserves playback ONLY if the player already had active playWhenReady intent.
+if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && !stopAfterCurrentTrack && player.playWhenReady) {
+    MainThreadPlayerGateway.play()
+}
 if (stopAfterCurrentTrack) {
 MainThreadPlayerGateway.pause()
 PlaybackSleepTimer.cancel()
@@ -1038,8 +1040,8 @@ com.example.kilo.networkmonitor.NetworkHealthMonitor.start(getApplication())
 viewModelScope.launch {
 delay(1_200L)
 checkForUpdatesIfDue()
-delay(1_500L)
-singManager.prewarmAiSessionIfReady()
+// Split-Plane v3.9.0: ONNX (MDX-Net / Spleeter) is lazy-loaded ONLY when Live Mashup Deck
+// or Sing Mode opens to keep cold startup and idle RAM lean.
 }
 
 viewModelScope.launch {
@@ -1089,7 +1091,7 @@ TransitionPreloader.prepare(application, _state.value.activeSong, nextSong)
 prefetchNextStream(_state.value.currentIndex)
 }
 }
-delay(200)
+delay(220) // ~4.5 Hz seekbar update throttle during active playback
 }
 }
 }
@@ -2971,6 +2973,13 @@ loadTrack(index, autoPlay = true)
 }
 
 fun nextTrack() {
+// Spark 4+1 fast feedback loop: record skip timing before advancing
+runCatching {
+    com.example.kilo.discovery.spark.SparkDiscoveryEngine.recordTrackSkip(
+        _state.value.activeSong,
+        player.currentPosition.coerceAtLeast(0L)
+    )
+}
 if (_state.value.activeSong.id.startsWith("radio:")) return
 val skippedSong = _state.value.activeSong
 val duration = player.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: _state.value.currentDurationMs
@@ -5969,12 +5978,12 @@ _state.value = current.copy(currentScreen = previous)
 }
 
     private val _showFeatureTour = MutableStateFlow(
-        (preferences.getString("last_seen_tour_version", "") ?: "") != "3.6.0"
+        (preferences.getString("last_seen_tour_version", "") ?: "") != "3.9.0"
     )
     val showFeatureTour: StateFlow<Boolean> = _showFeatureTour.asStateFlow()
 
     fun completeFeatureTour() {
-        preferences.edit().putString("last_seen_tour_version", "3.6.0").commit()
+        preferences.edit().putString("last_seen_tour_version", "3.9.0").commit()
         _showFeatureTour.value = false
         _state.value = _state.value.copy(showUpdateTour = false)
     }
@@ -6182,7 +6191,7 @@ fun upscalePlaylistForAndroidAuto(playlistName: String, songs: List<SongItemClea
         val finishedCount = java.util.concurrent.atomic.AtomicInteger(0)
         val perSongPct = java.util.concurrent.ConcurrentHashMap<Int, Int>()
         val total = pending.size
-        val permits = kotlinx.coroutines.sync.Semaphore(5)
+        val permits = kotlinx.coroutines.sync.Semaphore(if (player.isPlaying) 2 else 3)
         try {
             kotlinx.coroutines.coroutineScope {
                 pending.mapIndexed { idx, song ->
@@ -6573,7 +6582,12 @@ private suspend fun upscaleSingleSongInternal(
                 if (isCurrentSong) {
                     val fromStart = preferences.getBoolean("play_upscaled_from_start", true)
                     val targetPos = if (fromStart) 0L else player.currentPosition.coerceAtLeast(0L)
-                    val wasPlaying = player.playWhenReady || player.isPlaying
+                    val wasPlaying = com.example.kilo.playback.engine.PlaybackIntentGuard.canBackgroundResume(
+                        "upscaled_flac_swap",
+                        player.isPlaying,
+                        player.playWhenReady,
+                        song.id
+                    )
                     val idx = curState.currentIndex.coerceIn(0, (newPlaylist.size - 1).coerceAtLeast(0))
                     val items = newPlaylist.map { it.toMediaItem() }
                     if (items.isNotEmpty()) {
@@ -7816,7 +7830,11 @@ resolveSpotifyNeedsLook(item.id, best)
         if (!active) {
             val speed = _state.value.playbackSpeed.coerceIn(0.5f, 2f)
             runCatching { player.playbackParameters = PlaybackParameters(speed, 1.0f) }
+            // Split-Plane v3.9.0: release ONNX native memory & tear down Mashup Deck B when closed
+            singManager.releaseAiSessions()
+            VybeMediaService.crossfadeOrchestrator?.onMashupDeckClosed()
         } else {
+            VybeMediaService.crossfadeOrchestrator?.onMashupDeckOpened()
             // Default to Karaoke (0% vocals, 100% backing) immediately on Sing Mode open
             val activeSong = _state.value.activeSong
             val activeVid = activeSong.videoId.ifBlank { activeSong.id }
@@ -8056,7 +8074,7 @@ partFile.delete()
             }
             if (isYouTubeCdn && knownLen > 524_288L) {
                 val parallelResult = runCatching {
-                    val numWorkers = 6
+                    val numWorkers = if (player.isPlaying) 2 else 4 // Cap at 2 workers during active playback
                     val partSize = (knownLen + numWorkers - 1L) / numWorkers
                     val downloadedBytes = java.util.concurrent.atomic.AtomicLong(0L)
                     val lastPct = java.util.concurrent.atomic.AtomicInteger(-1)

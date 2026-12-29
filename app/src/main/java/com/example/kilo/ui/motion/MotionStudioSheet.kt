@@ -47,11 +47,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.kilo.ui.sunpop.LocalSunpopPalette
 import kotlinx.coroutines.launch
 
 /**
@@ -94,10 +96,13 @@ fun MotionStudioScreen(
         scope.launch { MotionStore.save(context, updated) }
     }
 
+    val p = LocalSunpopPalette.current
+    val onAccent = if (accent.luminance() > 0.55f) Color(0xFF151826) else Color.White
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF0A0C12))
+            .background(p.canvas)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -108,11 +113,11 @@ fun MotionStudioScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = Color.White)
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = p.ink)
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text("APPEARANCE STUDIO", color = accent, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.4.sp)
-                Text("Motion & Animations", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+                Text("Motion & Animations", color = p.ink, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
             }
         }
 
@@ -161,8 +166,8 @@ fun MotionStudioScreen(
                     modifier = Modifier
                         .width(210.dp)
                         .clip(RoundedCornerShape(16.dp))
-                        .background(if (isSelected) accent.copy(alpha = 0.15f) else Color.White.copy(alpha = 0.05f))
-                        .border(1.dp, if (isSelected) accent else Color.White.copy(alpha = 0.1f), RoundedCornerShape(16.dp))
+                        .background(if (isSelected) accent.copy(alpha = 0.15f) else p.glassFill)
+                        .border(1.dp, if (isSelected) accent else p.rimBottom, RoundedCornerShape(16.dp))
                         .clickable { updateConfig(bundle.config) }
                         .padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -172,7 +177,7 @@ fun MotionStudioScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(bundle.name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        Text(bundle.name, color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(999.dp))
@@ -182,7 +187,7 @@ fun MotionStudioScreen(
                             Text(bundle.badge, color = accent, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                         }
                     }
-                    Text(bundle.summary, color = Color(0xFF94A3B8), fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(bundle.summary, color = p.mutedInk, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -195,11 +200,12 @@ fun MotionStudioScreen(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
-                        .background(if (active) accent else Color.White.copy(alpha = 0.07f))
+                        .background(if (active) accent else p.glassFill)
+                        .border(1.dp, if (active) accent else p.rimBottom, RoundedCornerShape(999.dp))
                         .clickable { selectedCategory = key }
                         .padding(horizontal = 11.dp, vertical = 6.dp)
                 ) {
-                    Text(label, color = if (active) Color.Black else Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    Text(label, color = if (active) onAccent else p.ink, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -212,8 +218,8 @@ fun MotionStudioScreen(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(16.dp))
-                            .background(if (selected) accent.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.05f))
-                            .border(1.dp, if (selected) accent else Color.White.copy(alpha = 0.1f), RoundedCornerShape(16.dp))
+                            .background(if (selected) accent.copy(alpha = 0.16f) else p.glassFill)
+                            .border(1.dp, if (selected) accent else p.rimBottom, RoundedCornerShape(16.dp))
                             .clickable { updateConfig(motion.copy(preset = preset, activeBundleId = "custom")) }
                             .padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(5.dp)
@@ -230,15 +236,15 @@ fun MotionStudioScreen(
                                     else -> Icons.Rounded.AutoAwesome
                                 },
                                 contentDescription = null,
-                                tint = if (selected) accent else Color(0xFF94A3B8),
+                                tint = if (selected) accent else p.mutedInk,
                                 modifier = Modifier.size(18.dp)
                             )
                             if (selected) {
                                 Icon(Icons.Rounded.CheckCircle, contentDescription = "Active", tint = accent, modifier = Modifier.size(16.dp))
                             }
                         }
-                        Text(preset.displayName, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(preset.tagline, color = Color(0xFF94A3B8), fontSize = 10.sp, lineHeight = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(preset.displayName, color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(preset.tagline, color = p.mutedInk, fontSize = 10.sp, lineHeight = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 if (rowPresets.size == 1) Spacer(Modifier.weight(1f))
@@ -257,12 +263,12 @@ fun MotionStudioScreen(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
-                        .background(if (active) accent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f))
-                        .border(1.dp, if (active) accent else Color.White.copy(alpha = 0.12f), RoundedCornerShape(999.dp))
+                        .background(if (active) accent.copy(alpha = 0.22f) else p.glassFill)
+                        .border(1.dp, if (active) accent else p.rimBottom, RoundedCornerShape(999.dp))
                         .clickable { updateConfig(motion.copy(artworkSkip = skip, activeBundleId = "custom")) }
                         .padding(horizontal = 11.dp, vertical = 6.dp)
                 ) {
-                    Text(skip.displayName, color = if (active) accent else Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    Text(skip.displayName, color = if (active) accent else p.ink, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -278,12 +284,12 @@ fun MotionStudioScreen(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
-                        .background(if (active) accent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f))
-                        .border(1.dp, if (active) accent else Color.White.copy(alpha = 0.12f), RoundedCornerShape(999.dp))
+                        .background(if (active) accent.copy(alpha = 0.22f) else p.glassFill)
+                        .border(1.dp, if (active) accent else p.rimBottom, RoundedCornerShape(999.dp))
                         .clickable { updateConfig(motion.copy(seekBarStyle = style, activeBundleId = "custom")) }
                         .padding(horizontal = 11.dp, vertical = 6.dp)
                 ) {
-                    Text(style.displayName, color = if (active) accent else Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    Text(style.displayName, color = if (active) accent else p.ink, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -296,13 +302,13 @@ fun MotionStudioScreen(
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(if (active) accent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f))
-                        .border(1.dp, if (active) accent else Color.White.copy(alpha = 0.12f), RoundedCornerShape(12.dp))
+                        .background(if (active) accent.copy(alpha = 0.22f) else p.glassFill)
+                        .border(1.dp, if (active) accent else p.rimBottom, RoundedCornerShape(12.dp))
                         .clickable { updateConfig(motion.copy(speedScale = spd, activeBundleId = "custom")) }
                         .padding(vertical = 8.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(label, color = if (active) accent else Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    Text(label, color = if (active) accent else p.ink, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                 }
             }
         }
@@ -311,7 +317,8 @@ fun MotionStudioScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(16.dp))
-                .background(Color.White.copy(alpha = 0.05f))
+                .background(p.glassFill)
+                .border(1.dp, p.rimBottom, RoundedCornerShape(16.dp))
                 .padding(horizontal = 14.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
@@ -336,6 +343,8 @@ private fun MotionToggleRow(
     accent: Color,
     onCheckedChange: (Boolean) -> Unit
 ) {
+    val p = LocalSunpopPalette.current
+    val onAccent = if (accent.luminance() > 0.55f) Color(0xFF151826) else Color.White
     Row(
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -343,12 +352,12 @@ private fun MotionToggleRow(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
             Icon(Icons.Rounded.Tune, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
-            Text(title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            Text(title, color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
         }
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(checkedThumbColor = Color.Black, checkedTrackColor = accent)
+            colors = SwitchDefaults.colors(checkedThumbColor = onAccent, checkedTrackColor = accent)
         )
     }
 }

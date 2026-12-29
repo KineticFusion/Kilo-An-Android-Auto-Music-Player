@@ -1,5 +1,7 @@
 package com.example.kilo.ui.karaoke
 
+import com.example.kilo.ui.sunpop.LocalSunpopPalette
+
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -232,7 +234,7 @@ fun KiloSingModeScreen(vm: MainViewModel) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF080A0F))
+            .background(LocalSunpopPalette.current.canvas)
     ) {
         // Radial album-art ambient glow (20% alpha)
         if (song.coverUrl.isNotBlank()) {
@@ -252,7 +254,7 @@ fun KiloSingModeScreen(vm: MainViewModel) {
                     Brush.radialGradient(
                         colors = listOf(
                             accent.copy(alpha = 0.20f),
-                            Color(0xFF080A0F).copy(alpha = 0.85f),
+                            LocalSunpopPalette.current.canvas.copy(alpha = 0.88f),
                             Color(0xFF080A0F)
                         )
                     )
@@ -278,9 +280,9 @@ fun KiloSingModeScreen(vm: MainViewModel) {
                     modifier = Modifier
                         .size(40.dp)
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.08f))
+                        .background(LocalSunpopPalette.current.glassFill)
                 ) {
-                    Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = Color.White)
+                    Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = LocalSunpopPalette.current.ink)
                 }
 
                 Column(modifier = Modifier.weight(1f)) {
@@ -294,7 +296,7 @@ fun KiloSingModeScreen(vm: MainViewModel) {
                     )
                     Text(
                         text = song.artist,
-                        color = Color(0xFF94A3B8),
+                        color = LocalSunpopPalette.current.mutedInk,
                         fontSize = 12.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -313,8 +315,8 @@ fun KiloSingModeScreen(vm: MainViewModel) {
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(999.dp))
-                            .background(Color.White.copy(alpha = 0.08f))
-                            .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(999.dp))
+                            .background(LocalSunpopPalette.current.glassFill)
+                            .border(1.dp, LocalSunpopPalette.current.rimBottom, RoundedCornerShape(999.dp))
                             .padding(horizontal = 10.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -479,7 +481,7 @@ fun KiloSingModeScreen(vm: MainViewModel) {
                         }
                         Text(
                             text = leftLabel,
-                            color = Color(0xFFCBD5E1),
+                            color = LocalSunpopPalette.current.mutedInk,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium,
                             style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
@@ -579,7 +581,7 @@ fun KiloSingModeScreen(vm: MainViewModel) {
                             ) {
                                 Text(
                                     text = line.content,
-                                    color = if (isActive) Color.White else Color(0xFF94A3B8).copy(alpha = 0.78f),
+                                    color = if (isActive) Color.White else LocalSunpopPalette.current.mutedInk.copy(alpha = 0.78f),
                                     fontSize = if (isActive) activeSize else inactiveSize,
                                     fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.Medium,
                                     lineHeight = if (isActive) (state.singLyricSizeSp + 7).sp else (state.singLyricSizeSp).sp,
@@ -636,8 +638,8 @@ fun KiloSingModeScreen(vm: MainViewModel) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(18.dp))
-                    .background(Color.White.copy(alpha = 0.08f))
-                    .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(18.dp))
+                    .background(LocalSunpopPalette.current.glassFill)
+                    .border(1.dp, LocalSunpopPalette.current.rimBottom, RoundedCornerShape(18.dp))
                     .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
                 Column(
@@ -666,7 +668,7 @@ fun KiloSingModeScreen(vm: MainViewModel) {
                         ) {
                             Text(
                                 text = "Vocals ${(vocalLevel * 100).toInt()}% \u00B7 Backing ${(backingLevel * 100).toInt()}%",
-                                color = Color(0xFF94A3B8),
+                                color = LocalSunpopPalette.current.mutedInk,
                                 fontSize = 11.sp,
                                 maxLines = 1,
                                 softWrap = false,
@@ -675,7 +677,7 @@ fun KiloSingModeScreen(vm: MainViewModel) {
                             Icon(
                                 imageVector = if (mixerExpanded) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowUp,
                                 contentDescription = if (mixerExpanded) "Collapse mixer" else "Expand mixer",
-                                tint = Color.White.copy(alpha = 0.8f),
+                                tint = LocalSunpopPalette.current.mutedInk,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -714,8 +716,8 @@ fun KiloSingModeScreen(vm: MainViewModel) {
                         Row(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(999.dp))
-                                .background(Color.White.copy(alpha = 0.08f))
-                                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(999.dp))
+                                .background(LocalSunpopPalette.current.glassFill)
+                                .border(1.dp, LocalSunpopPalette.current.rimBottom, RoundedCornerShape(999.dp))
                                 .clickable { vm.reseparateCurrentSongVocals() }
                                 .padding(horizontal = 8.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -724,12 +726,12 @@ fun KiloSingModeScreen(vm: MainViewModel) {
                             Icon(
                                 imageVector = Icons.Default.Refresh,
                                 contentDescription = "Re-strip Vocals",
-                                tint = Color.White.copy(alpha = 0.85f),
+                                tint = LocalSunpopPalette.current.ink,
                                 modifier = Modifier.size(12.dp)
                             )
                             Text(
                                 text = "Re-strip",
-                                color = Color.White.copy(alpha = 0.85f),
+                                color = LocalSunpopPalette.current.ink,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
@@ -739,8 +741,8 @@ fun KiloSingModeScreen(vm: MainViewModel) {
                         Row(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(999.dp))
-                                .background(Color.White.copy(alpha = 0.08f))
-                                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(999.dp))
+                                .background(LocalSunpopPalette.current.glassFill)
+                                .border(1.dp, LocalSunpopPalette.current.rimBottom, RoundedCornerShape(999.dp))
                                 .clickable {
                                     vm.refreshKaraokeRecordings()
                                     showRecordingsSheet = true
@@ -752,12 +754,12 @@ fun KiloSingModeScreen(vm: MainViewModel) {
                             Icon(
                                 imageVector = Icons.Default.LibraryMusic,
                                 contentDescription = "Saved Recordings",
-                                tint = Color.White.copy(alpha = 0.85f),
+                                tint = LocalSunpopPalette.current.ink,
                                 modifier = Modifier.size(12.dp)
                             )
                             Text(
                                 text = "Takes",
-                                color = Color.White.copy(alpha = 0.85f),
+                                color = LocalSunpopPalette.current.ink,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
@@ -765,17 +767,17 @@ fun KiloSingModeScreen(vm: MainViewModel) {
                             )
                         }
                         val karaokePillBg by androidx.compose.animation.animateColorAsState(
-                            targetValue = if (isKaraokeEnabled) accent.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.08f),
+                            targetValue = if (isKaraokeEnabled) accent.copy(alpha = 0.24f) else LocalSunpopPalette.current.glassFill,
                             animationSpec = tween(200),
                             label = "karaokePillBg"
                         )
                         val karaokePillBorder by androidx.compose.animation.animateColorAsState(
-                            targetValue = if (isKaraokeEnabled) accent.copy(alpha = 0.70f) else Color.White.copy(alpha = 0.16f),
+                            targetValue = if (isKaraokeEnabled) accent.copy(alpha = 0.70f) else LocalSunpopPalette.current.glassFill,
                             animationSpec = tween(200),
                             label = "karaokePillBorder"
                         )
                         val karaokePillText by androidx.compose.animation.animateColorAsState(
-                            targetValue = if (isKaraokeEnabled) accent else Color(0xFF94A3B8),
+                            targetValue = if (isKaraokeEnabled) accent else LocalSunpopPalette.current.mutedInk,
                             animationSpec = tween(200),
                             label = "karaokePillText"
                         )
@@ -830,10 +832,10 @@ fun KiloSingModeScreen(vm: MainViewModel) {
                                     modifier = Modifier
                                         .weight(1f)
                                         .clip(RoundedCornerShape(12.dp))
-                                        .background(if (selected) accent.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.06f))
+                                        .background(if (selected) accent.copy(alpha = 0.24f) else LocalSunpopPalette.current.glassFill)
                                         .border(
                                             1.dp,
-                                            if (selected) accent.copy(alpha = 0.7f) else Color.White.copy(alpha = 0.1f),
+                                            if (selected) accent.copy(alpha = 0.7f) else LocalSunpopPalette.current.glassFill,
                                             RoundedCornerShape(12.dp)
                                         )
                                         .clickable {
@@ -845,7 +847,7 @@ fun KiloSingModeScreen(vm: MainViewModel) {
                                 ) {
                                     Text(
                                         text = label,
-                                        color = if (selected) Color.White else Color(0xFF94A3B8),
+                                        color = if (selected) Color.White else LocalSunpopPalette.current.mutedInk,
                                         fontSize = 11.sp,
                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                         maxLines = 1
@@ -914,13 +916,13 @@ fun KiloSingModeScreen(vm: MainViewModel) {
                 ) {
                     Text(
                         text = formatMillis(posState.positionMs),
-                        color = Color(0xFF94A3B8),
+                        color = LocalSunpopPalette.current.mutedInk,
                         fontSize = 11.sp,
                         style = TextStyle(fontFeatureSettings = "tnum")
                     )
                     Text(
                         text = "-${formatMillis((posState.durationMs.coerceAtLeast(state.currentDurationMs) - posState.positionMs).coerceAtLeast(0L))}",
-                        color = Color(0xFF94A3B8),
+                        color = LocalSunpopPalette.current.mutedInk,
                         fontSize = 11.sp,
                         style = TextStyle(fontFeatureSettings = "tnum")
                     )
@@ -934,7 +936,7 @@ fun KiloSingModeScreen(vm: MainViewModel) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconButton(onClick = { vm.seekByMs(-10_000L) }) {
-                        Icon(Icons.Default.Replay10, contentDescription = "Back 10s", tint = Color.White, modifier = Modifier.size(28.dp))
+                        Icon(Icons.Default.Replay10, contentDescription = "Back 10s", tint = LocalSunpopPalette.current.ink, modifier = Modifier.size(28.dp))
                     }
 
                     Box(
@@ -954,16 +956,16 @@ fun KiloSingModeScreen(vm: MainViewModel) {
                     }
 
                     IconButton(onClick = { vm.nextTrack() }) {
-                        Icon(Icons.Default.SkipNext, contentDescription = "Next", tint = Color.White, modifier = Modifier.size(30.dp))
+                        Icon(Icons.Default.SkipNext, contentDescription = "Next", tint = LocalSunpopPalette.current.ink, modifier = Modifier.size(30.dp))
                     }
 
                     val micBtnBg by androidx.compose.animation.animateColorAsState(
-                        targetValue = if (isKaraokeEnabled) accent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.08f),
+                        targetValue = if (isKaraokeEnabled) accent.copy(alpha = 0.22f) else LocalSunpopPalette.current.glassFill,
                         animationSpec = tween(200),
                         label = "singMicBtnBg"
                     )
                     val micBtnTint by androidx.compose.animation.animateColorAsState(
-                        targetValue = if (isKaraokeEnabled) accent else Color(0xFF94A3B8),
+                        targetValue = if (isKaraokeEnabled) accent else LocalSunpopPalette.current.mutedInk,
                         animationSpec = tween(200),
                         label = "singMicBtnTint"
                     )
@@ -983,7 +985,7 @@ fun KiloSingModeScreen(vm: MainViewModel) {
                     }
 
                     val recBg by androidx.compose.animation.animateColorAsState(
-                        targetValue = if (isRecording) Color(0xFFFF4757).copy(alpha = 0.26f) else Color.White.copy(alpha = 0.08f),
+                        targetValue = if (isRecording) Color(0xFFFF4757).copy(alpha = 0.26f) else LocalSunpopPalette.current.glassFill,
                         animationSpec = tween(200),
                         label = "recBtnBg"
                     )
@@ -994,7 +996,7 @@ fun KiloSingModeScreen(vm: MainViewModel) {
                             .background(recBg)
                             .border(
                                 width = 1.dp,
-                                color = if (isRecording) Color(0xFFFF4757) else Color.White.copy(alpha = 0.14f),
+                                color = if (isRecording) Color(0xFFFF4757) else LocalSunpopPalette.current.glassFill,
                                 shape = RoundedCornerShape(999.dp)
                             )
                             .clickable {
@@ -1024,7 +1026,7 @@ fun KiloSingModeScreen(vm: MainViewModel) {
                         )
                         Text(
                             text = if (isRecording) formatSingTime(recordingDurationMs) else "Rec",
-                            color = if (isRecording) Color(0xFFFF4757) else Color.White,
+                            color = if (isRecording) Color(0xFFFF4757) else LocalSunpopPalette.current.ink,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
@@ -1052,9 +1054,9 @@ fun KiloSingModeScreen(vm: MainViewModel) {
             val modelInstalled = remember(savedUri) { vm.isAiEnhanceModelReady() }
             AlertDialog(
                 onDismissRequest = { vm.dismissEnhanceRecordingPrompt() },
-                containerColor = Color(0xFF141720),
-                titleContentColor = Color.White,
-                textContentColor = Color(0xFFCBD5E1),
+                containerColor = LocalSunpopPalette.current.elevated,
+                titleContentColor = LocalSunpopPalette.current.ink,
+                textContentColor = LocalSunpopPalette.current.mutedInk,
                 title = {
                     Text(
                         text = "Improve Sound Quality?",
@@ -1080,7 +1082,7 @@ fun KiloSingModeScreen(vm: MainViewModel) {
                 },
                 dismissButton = {
                     TextButton(onClick = { vm.dismissEnhanceRecordingPrompt() }) {
-                        Text("No", color = Color(0xFF94A3B8))
+                        Text("No", color = LocalSunpopPalette.current.mutedInk)
                     }
                 }
             )
@@ -1103,9 +1105,9 @@ fun KiloSingModeScreen(vm: MainViewModel) {
             }
             AlertDialog(
                 onDismissRequest = {},
-                containerColor = Color(0xFF141720),
-                titleContentColor = Color.White,
-                textContentColor = Color(0xFFCBD5E1),
+                containerColor = LocalSunpopPalette.current.elevated,
+                titleContentColor = LocalSunpopPalette.current.ink,
+                textContentColor = LocalSunpopPalette.current.mutedInk,
                 title = {
                     Text(
                         text = dialogTitle,
@@ -1134,9 +1136,9 @@ fun KiloSingModeScreen(vm: MainViewModel) {
         if (showDownloadFolderDialog) {
             AlertDialog(
                 onDismissRequest = { showDownloadFolderDialog = false },
-                containerColor = Color(0xFF141720),
-                titleContentColor = Color.White,
-                textContentColor = Color(0xFFCBD5E1),
+                containerColor = LocalSunpopPalette.current.elevated,
+                titleContentColor = LocalSunpopPalette.current.ink,
+                textContentColor = LocalSunpopPalette.current.mutedInk,
                 title = {
                     Text(
                         text = "Set Download Folder",
@@ -1155,7 +1157,7 @@ fun KiloSingModeScreen(vm: MainViewModel) {
                 },
                 dismissButton = {
                     TextButton(onClick = { showDownloadFolderDialog = false }) {
-                        Text("Cancel", color = Color(0xFF94A3B8))
+                        Text("Cancel", color = LocalSunpopPalette.current.mutedInk)
                     }
                 }
             )
@@ -1166,7 +1168,7 @@ fun KiloSingModeScreen(vm: MainViewModel) {
             ModalBottomSheet(
                 onDismissRequest = { showModelSheet = false },
                 sheetState = sheetState,
-                containerColor = Color(0xFF141720),
+                containerColor = LocalSunpopPalette.current.elevated,
                 contentColor = Color.White
             ) {
                 Column(
@@ -1183,7 +1185,7 @@ fun KiloSingModeScreen(vm: MainViewModel) {
                     )
                     Text(
                         text = "Switch models live without leaving the song.",
-                        color = Color(0xFF94A3B8),
+                        color = LocalSunpopPalette.current.mutedInk,
                         fontSize = 12.sp
                     )
                     KaraokeModelCatalog.engines.forEach { engine ->
@@ -1203,10 +1205,10 @@ fun KiloSingModeScreen(vm: MainViewModel) {
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(14.dp))
-                                .background(if (isSelected) accent.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.05f))
+                                .background(if (isSelected) accent.copy(alpha = 0.14f) else LocalSunpopPalette.current.glassFill)
                                 .border(
                                     1.dp,
-                                    if (isSelected) accent.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.08f),
+                                    if (isSelected) accent.copy(alpha = 0.65f) else LocalSunpopPalette.current.glassFill,
                                     RoundedCornerShape(14.dp)
                                 )
                                 .clickable {
@@ -1229,8 +1231,8 @@ fun KiloSingModeScreen(vm: MainViewModel) {
                                 )
                             )
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(engine.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                                Text(engine.subtitle, color = Color(0xFF94A3B8), fontSize = 11.sp)
+                                Text(engine.title, color = LocalSunpopPalette.current.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                Text(engine.subtitle, color = LocalSunpopPalette.current.mutedInk, fontSize = 11.sp)
                             }
                             Text(
                                 text = statusText,
@@ -1251,7 +1253,7 @@ fun KiloSingModeScreen(vm: MainViewModel) {
             ModalBottomSheet(
                 onDismissRequest = { showRecordingsSheet = false },
                 sheetState = sheetState,
-                containerColor = Color(0xFF141720),
+                containerColor = LocalSunpopPalette.current.elevated,
                 contentColor = Color.White
             ) {
                 Column(
@@ -1268,13 +1270,13 @@ fun KiloSingModeScreen(vm: MainViewModel) {
                     )
                     Text(
                         text = "Saved in Music/Karaoke",
-                        color = Color(0xFF94A3B8),
+                        color = LocalSunpopPalette.current.mutedInk,
                         fontSize = 12.sp
                     )
                     if (recordings.isEmpty()) {
                         Text(
                             text = "No recordings yet. Tap Rec while singing to save a take.",
-                            color = Color(0xFF94A3B8),
+                            color = LocalSunpopPalette.current.mutedInk,
                             fontSize = 13.sp,
                             modifier = Modifier.padding(vertical = 16.dp)
                         )
@@ -1289,8 +1291,8 @@ fun KiloSingModeScreen(vm: MainViewModel) {
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(14.dp))
-                                        .background(Color.White.copy(alpha = 0.06f))
-                                        .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(14.dp))
+                                        .background(LocalSunpopPalette.current.glassFill)
+                                        .border(1.dp, LocalSunpopPalette.current.rimBottom, RoundedCornerShape(14.dp))
                                         .clickable {
                                             showRecordingsSheet = false
                                             vm.playKaraokeRecording(rec)
@@ -1316,7 +1318,7 @@ fun KiloSingModeScreen(vm: MainViewModel) {
                                         )
                                         Text(
                                             text = "${rec.artist} \u00B7 ${formatSingTime(rec.durationMs)}",
-                                            color = Color(0xFF94A3B8),
+                                            color = LocalSunpopPalette.current.mutedInk,
                                             fontSize = 11.sp,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
@@ -1365,7 +1367,7 @@ private fun SingTabularSlider(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(label, color = Color.White.copy(alpha = 0.88f), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            Text(label, color = LocalSunpopPalette.current.ink, fontSize = 12.sp, fontWeight = FontWeight.Medium)
             Text(
                 text = valueText,
                 color = accent,
@@ -1432,8 +1434,8 @@ private fun SingWaveformFallback(
             modifier = Modifier
                 .size(164.dp)
                 .clip(RoundedCornerShape(24.dp))
-                .background(Color.White.copy(alpha = 0.08f))
-                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(24.dp)),
+                .background(LocalSunpopPalette.current.glassFill)
+                .border(1.dp, LocalSunpopPalette.current.rimBottom, RoundedCornerShape(24.dp)),
             contentAlignment = Alignment.Center
         ) {
             if (coverUrl.isNotBlank()) {

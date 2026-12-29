@@ -5,17 +5,20 @@
 #include <cstdint>
 #include <mutex>
 #include <numbers>
+#include <vector>
 
-#include "ring_buffer.h"
 #include "biquad_filter.h"
+#include "dsp_suite.h"
+#include "fat_llama_upscaler.h"
+#include "ring_buffer.h"
 
 enum class DeckId : uint8_t { A = 0, B = 1 };
 
 enum class CrossfadeState : uint8_t {
-    Idle = 0,          // No crossfade active, single deck playing
-    FadingOut = 1,     // Current deck fading out, next deck fading in
-    FadingIn = 2,      // Crossfade complete, new deck active
-    AutomixTransition = 3 // Automix with EQ sweep active
+    Idle = 0,             // No crossfade active, single deck playing
+    FadingOut = 1,        // Equal-power crossfade active
+    FadingIn = 2,         // Reserved
+    AutomixTransition = 3 // Automix with HPF/LPF EQ sweep active
 };
 
 class NativeMixer {
@@ -23,189 +26,196 @@ public:
     NativeMixer() = default;
     ~NativeMixer() { shutdown(); }
 
-    // Non-copyable
     NativeMixer(const NativeMixer&) = delete;
     NativeMixer& operator=(const NativeMixer&) = delete;
 
     /**
-     * Initialize the mixer with sample rate and channel count.
-     * Must be called before any other methods.
+     * Initialize the mixer state. Opens Oboe lazily when playback starts or immediately if requested.
      */
-    bool initialize(int32_t sampleRate, int32_t channelCount);
+    bool initialize(int32_t preferredSampleRate, int32_t channelCount, bool openStreamImmediately = false);
 
     /**
-     * Shutdown and release all resources.
+     * Ensure the Oboe output stream is open and playing (for Zero-Idle resume).
+     */
+    bool ensureStreamStarted();
+
+    /**
+     * Stop and close Oboe stream if paused/idle past the grace period (~2 s).
+     * Returns true if the stream was suspended/closed.
+     */
+    bool suspendStreamIfIdle(int64_t idleGraceMs = 2000);
+
+    /**
+     * Mark whether playback is actively pushing audio (resets the idle timer).
+     */
+    void notifyPlaybackActive(bool active);
+
+    /**
+     * Shutdown and release all resources safely.
      */
     void shutdown();
 
     /**
-     * Push PCM data from Kotlin AudioProcessor (Deck A or B).
-     * Called from Kotlin via JNI - producer thread.
-     * @param deckId Deck A (0) or Deck B (1)
-     * @param data Interleaved float32 stereo samples
-     * @param numFrames Number of frames (not samples)
-     * @return Number of frames actually written
+     * Push float32 interleaved stereo PCM data from producer thread (Deck A or B).
      */
     size_t pushPcm(DeckId deckId, const float* data, size_t numFrames);
 
     /**
-     * Start a crossfade from current deck to other deck.
-     * @param durationFrames Crossfade duration in frames (at sample rate)
-     * @param enableAutomixEq Whether to enable Automix EQ sweep (HPF 20Hz->350Hz on outgoing)
+     * Push int16 interleaved stereo PCM data (normalized to float internally).
+     */
+    size_t pushPcm16(DeckId deckId, const int16_t* data, size_t numFrames);
+
+    /**
+     * Start a crossfade from current deck to the other deck.
+     * Supports equal-power curve + Automix HPF (outgoing) & LPF (incoming) sweeps.
      */
     void startCrossfade(size_t durationFrames, bool enableAutomixEq);
 
     /**
-     * Stop a deck (clear its buffer, mark as inactive).
+     * Cancel any active crossfade and return cleanly to single-deck playback.
+     */
+    void cancelCrossfade();
+
+    /**
+     * Stop a deck (clear its ring buffer).
      */
     void stopDeck(DeckId deckId);
 
     /**
-     * Check if crossfade is in progress.
+     * Enable/disable Bit-Perfect USB-C DAC bypass inside MixBus.
      */
+    void setBitPerfectBypass(bool bypass) {
+        bitPerfectBypass_.store(bypass, std::memory_order_release);
+    }
+
     bool isCrossfading() const {
         return state_.load(std::memory_order_acquire) != CrossfadeState::Idle;
     }
 
-    /**
-     * Get current fill ratio for backpressure monitoring.
-     */
     float getFillRatio(DeckId deckId) const {
         return (deckId == DeckId::A) ? bufferA_.fillRatio() : bufferB_.fillRatio();
     }
 
-    /**
-     * Get available frames in deck buffer.
-     */
     size_t getAvailableFrames(DeckId deckId) const {
         return (deckId == DeckId::A) ? bufferA_.availableFrames() : bufferB_.availableFrames();
     }
 
-    // Called by OboeAudioStream from audio render thread
+    // Called by OboeAudioStream from real-time audio render thread (allocation-free!)
     void onAudioReady(float* audioData, int32_t numFrames);
 
-    // Getters for state
-    int32_t getSampleRate() const { return sampleRate_; }
-    int32_t getChannelCount() const { return channelCount_; }
+    int32_t getSampleRate() const { return negotiatedSampleRate_.load(std::memory_order_acquire); }
+    int32_t getChannelCount() const { return negotiatedChannels_.load(std::memory_order_acquire); }
+    int32_t getOboeState() const;
 
-    /**
-     * Set vocal level for karaoke Mid-Side DSP.
-     * 0.0 = full karaoke (vocals removed via center cancellation), 1.0 = original vocals.
-     * Thread-safe: called from Kotlin (producer thread), read from audio thread.
-     */
     void setVocalLevel(float level) {
-        vocalLevel_.store(level, std::memory_order_release);
+        vocalLevel_.store(std::clamp(level, 0.0f, 1.0f), std::memory_order_release);
     }
 
+    // Unified MixBus DSP hooks (so there is a single DSP + output path)
+    void configureUpscaler(int32_t sourceRate, bool bitPerfectPassthrough, bool enabled);
+    void setEqBandDb(int band, float gainDb);
+    void setReverbMix(float mix);
+    void setVibePreset(int presetId);
+    void setHighwayBoostDb(float db);
+
 private:
-    // Audio parameters
-    int32_t sampleRate_ = 48000;
-    int32_t channelCount_ = 2;
+    static constexpr float kBufferSeconds = 0.5f;
+    static constexpr int32_t kMaxCallbackFrames = 8192;
 
-    // Ring buffers for each deck (stereo interleaved float32)
-    SpscRingBuffer bufferA_{8192};  // ~170ms at 48kHz
-    SpscRingBuffer bufferB_{8192};
+    std::atomic<int32_t> negotiatedSampleRate_{48000};
+    std::atomic<int32_t> negotiatedChannels_{2};
+    int32_t preferredSampleRate_ = 48000;
+    int32_t preferredChannels_ = 2;
 
-    // Crossfade state (atomic for thread-safe access from audio thread)
+    // Ring buffers sized dynamically from negotiatedSampleRate * channels * bufferSeconds
+    SpscRingBuffer bufferA_{48000};
+    SpscRingBuffer bufferB_{48000};
+
+    // Pre-allocated scratch buffers for zero heap allocation in onAudioReady()
+    std::vector<float> rtTempA_{static_cast<size_t>(kMaxCallbackFrames) * 2, 0.0f};
+    std::vector<float> rtTempB_{static_cast<size_t>(kMaxCallbackFrames) * 2, 0.0f};
+
+    // Crossfade state
     std::atomic<CrossfadeState> state_{CrossfadeState::Idle};
     std::atomic<DeckId> activeDeck_{DeckId::A};
     std::atomic<DeckId> nextDeck_{DeckId::B};
-
-    // Crossfade progress (0.0 to 1.0) - updated per frame in audio thread
     std::atomic<float> crossfadeProgress_{0.0f};
     std::atomic<size_t> crossfadeTotalFrames_{0};
     std::atomic<size_t> crossfadeCurrentFrame_{0};
     std::atomic<bool> automixEqEnabled_{false};
 
-    // Automix EQ: High-pass filter sweep on outgoing deck
-    BiquadFilter automixFilter_{BiquadFilter::Type::HighPass};
-    SmoothedFloat automixFreqSmoother_{20.0f, 10.0f, 48000.0f}; // 10ms smoothing
-    std::atomic<float> automixFreqTarget_{20.0f};
+    // Automix Dual Sweeps: HPF 20Hz->350Hz on outgoing, LPF 900Hz->18kHz on incoming
+    BiquadFilter automixHpfOut_{BiquadFilter::Type::HighPass};
+    BiquadFilter automixLpfIn_{BiquadFilter::Type::LowPass};
+    SmoothedFloat automixHpfSmoother_{20.0f, 10.0f, 48000.0f};
+    SmoothedFloat automixLpfSmoother_{18000.0f, 10.0f, 48000.0f};
+    std::atomic<float> automixHpfTarget_{20.0f};
+    std::atomic<float> automixLpfTarget_{18000.0f};
 
-    // Karaoke vocal level for Mid-Side DSP (0.0 = karaoke, 1.0 = original)
-    // Atomic for thread-safe access from Kotlin (producer) to audio thread
+    // Karaoke vocal level (0.0 = vocals removed, 1.0 = original)
     std::atomic<float> vocalLevel_{1.0f};
 
-    // Oboe output stream (raw pointer to avoid circular dependency)
-    class OboeAudioStream* oboeStream_ = nullptr;
-    std::mutex streamMutex_;
+    // Unified DSP & Upscaler state (protected by dspMutex_ only on config; lock-free bypass)
+    std::atomic<bool> bitPerfectBypass_{false};
+    FatLlamaUpscaler upscaler_;
+    DspSuiteProcessor dspSuite_;
+    std::mutex dspConfigMutex_;
 
-    // Soft clipper (tanh) for anti-clipping
+    // Zero-Idle lifecycle tracking
+    std::atomic<bool> playbackActive_{false};
+    std::atomic<int64_t> lastActiveMs_{0};
+    std::mutex lifecycleMutex_;
+    class OboeAudioStream* oboeStream_ = nullptr;
+
+    static int64_t nowMs();
+
+    // Fast Padé tanh approximation for zero-overhead real-time soft clipping
     inline float softClip(float x) const {
-        // Fast tanh approximation: x * (27 + x^2) / (27 + 9*x^2)
-        // Or use std::tanh for accuracy
-        return std::tanh(x);
+        if (x < -3.0f) return -1.0f;
+        if (x > 3.0f) return 1.0f;
+        const float x2 = x * x;
+        return x * (27.0f + x2) / (27.0f + 9.0f * x2);
     }
 
-    // Mid-Side karaoke DSP (center channel cancellation with bass preservation)
-    // Implements the same logic as DspVocalRemover.kt for instant fallback when AI stems unavailable
     inline void processKaraokeDsp(float& outL, float& outR, float inL, float inR, float vocalLevel) {
-        // Mid-Side decomposition
-        const float mid = (inL + inR) * 0.5f;        // Center (vocals + bass)
-        const float side = (inL - inR) * 0.5f;       // Stereo difference (instruments)
-
-        // 1-pole low-pass filter on mid to preserve bass (<200 Hz at 48kHz)
-        // alpha = 0.025f ≈ 200Hz cutoff at 48kHz
-        // Use a static thread-local state for the filter
+        const float mid = (inL + inR) * 0.5f;
+        const float side = (inL - inR) * 0.5f;
         static thread_local float lowMid = 0.0f;
         constexpr float alpha = 0.025f;
         lowMid += alpha * (mid - lowMid);
-        const float highMid = mid - lowMid;          // Vocal frequency range
-
-        // Blend: lowMid (bass) always kept, highMid scaled by vocalLevel
+        const float highMid = mid - lowMid;
         const float centerKeep = lowMid + highMid * vocalLevel;
-
-        // Reconstruct stereo
-        outL = centerKeep + side;
-        outR = centerKeep - side;
-
-        // Soft clip to prevent digital clipping
-        outL = softClip(outL);
-        outR = softClip(outR);
+        outL = softClip(centerKeep + side);
+        outR = softClip(centerKeep - side);
     }
 
-    // Process one frame of crossfade with equal-power curves
-    inline void processCrossfadeFrame(float& outL, float& outR,
-                                      float inAL, float inAR,
-                                      float inBL, float inBR,
-                                      float progress) {
-        // Equal-power crossfade: cos(t * pi/2) and sin(t * pi/2)
+    inline void processCrossfadeFrame(
+        float& outL, float& outR,
+        float inAL, float inAR,
+        float inBL, float inBR,
+        float progress
+    ) {
         constexpr float kHalfPi = std::numbers::pi_v<float> / 2.0f;
-        const float t = progress;
-        const float gainA = std::cos(t * kHalfPi);
-        const float gainB = std::sin(t * kHalfPi);
+        const float gainOut = std::cos(progress * kHalfPi);
+        const float gainIn = std::sin(progress * kHalfPi);
 
-        float mixedL = inAL * gainA + inBL * gainB;
-        float mixedR = inAR * gainA + inBR * gainB;
+        const DeckId outgoingDeck = activeDeck_.load(std::memory_order_relaxed);
+        float outSrcL = (outgoingDeck == DeckId::A) ? inAL : inBL;
+        float outSrcR = (outgoingDeck == DeckId::A) ? inAR : inBR;
+        float inSrcL = (outgoingDeck == DeckId::A) ? inBL : inAL;
+        float inSrcR = (outgoingDeck == DeckId::A) ? inBR : inAR;
 
-        // Apply Automix EQ on outgoing deck if enabled
         if (automixEqEnabled_.load(std::memory_order_relaxed)) {
-            const DeckId outgoingDeck = activeDeck_.load(std::memory_order_relaxed);
-            // Apply HPF sweep to the outgoing deck's contribution
-            float outL_outgoing = (outgoingDeck == DeckId::A) ? inAL : inBL;
-            float outR_outgoing = (outgoingDeck == DeckId::A) ? inAR : inBR;
-
-            // Process through filter (only affects outgoing portion)
-            automixFilter_.process(outL_outgoing, outR_outgoing);
-
-            // Re-mix with filtered outgoing
-            if (outgoingDeck == DeckId::A) {
-                mixedL = outL_outgoing * gainA + inBL * gainB;
-                mixedR = outR_outgoing * gainA + inBR * gainB;
-            } else {
-                mixedL = inAL * gainA + outL_outgoing * gainB;
-                mixedR = inAR * gainA + outR_outgoing * gainB;
-            }
+            automixHpfOut_.process(outSrcL, outSrcR);
+            automixLpfIn_.process(inSrcL, inSrcR);
         }
 
-        // Soft clip to prevent digital clipping
-        outL = softClip(mixedL);
-        outR = softClip(mixedR);
+        outL = softClip(outSrcL * gainOut + inSrcL * gainIn);
+        outR = softClip(outSrcR * gainOut + inSrcR * gainIn);
     }
 
-    // Process single deck (no crossfade)
     inline void processSingleFrame(float& outL, float& outR, float inL, float inR) {
-        outL = softClip(inL);
-        outR = softClip(inR);
+        outL = bitPerfectBypass_.load(std::memory_order_relaxed) ? inL : softClip(inL);
+        outR = bitPerfectBypass_.load(std::memory_order_relaxed) ? inR : softClip(inR);
     }
 };

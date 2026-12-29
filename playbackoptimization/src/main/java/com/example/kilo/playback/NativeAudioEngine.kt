@@ -58,6 +58,24 @@ object NativeAudioEngine {
     @Suppress("UNUSED_PARAMETER")
     external fun nativeInit(sampleRate: Int, channelCount: Int): Boolean
 
+    external fun nativeEnsureStreamStarted(): Boolean
+
+    @Suppress("UNUSED_PARAMETER")
+    external fun nativeSuspendIfIdle(idleGraceMs: Long): Boolean
+
+    @Suppress("UNUSED_PARAMETER")
+    external fun nativeNotifyPlaybackActive(active: Boolean)
+
+    external fun nativeGetOboeState(): Int
+
+    external fun nativeCancelCrossfade()
+
+    @Suppress("UNUSED_PARAMETER")
+    external fun nativeSetBitPerfectBypass(bypass: Boolean)
+
+    @Suppress("UNUSED_PARAMETER")
+    external fun nativePushPcm16(deckId: Int, buffer: ShortArray, numFrames: Int): Int
+
     @Suppress("UNUSED_PARAMETER")
     external fun nativeRelease()
 
@@ -335,18 +353,47 @@ object NativeAudioEngine {
         return nativePushPcm(deckId, buffer, numFrames)
     }
 
+    fun ensureStreamStarted(): Boolean = if (initialized) runCatching { nativeEnsureStreamStarted() }.getOrDefault(false) else false
+
+    fun suspendIfIdle(idleGraceMs: Long = 2_000L): Boolean =
+        if (initialized) runCatching { nativeSuspendIfIdle(idleGraceMs) }.getOrDefault(false) else false
+
+    fun notifyPlaybackActive(active: Boolean) {
+        if (initialized) runCatching { nativeNotifyPlaybackActive(active) }
+    }
+
+    fun getOboeStateName(): String = if (!initialized) "CLOSED" else when (runCatching { nativeGetOboeState() }.getOrDefault(0)) {
+        1 -> "OPEN"
+        2 -> "PLAYING"
+        3 -> "DISCONNECTED"
+        else -> "CLOSED"
+    }
+
+    fun cancelCrossfade() {
+        if (initialized) runCatching { nativeCancelCrossfade() }
+    }
+
+    fun setBitPerfectBypass(bypass: Boolean) {
+        if (initialized) runCatching { nativeSetBitPerfectBypass(bypass) }
+    }
+
+    fun pushPcm16(deckId: Int, buffer: ShortArray, numFrames: Int): Int {
+        if (!initialized) return -1
+        return nativePushPcm16(deckId, buffer, numFrames)
+    }
+
     /**
      * Start a crossfade transition from current deck to the other deck.
      * @param crossfadeDurationMs Crossfade duration in milliseconds
-     * @param enableAutomixEq Whether to enable Automix EQ sweep (HPF 20Hz->350Hz)
+     * @param enableAutomixEq Whether to enable Automix EQ sweep (HPF/LPF)
      */
     fun startCrossfade(crossfadeDurationMs: Long, enableAutomixEq: Boolean = true) {
         if (!initialized) return
 
-        // Convert duration to frames at internal sample rate
-        val durationFrames = (crossfadeDurationMs * INTERNAL_SAMPLE_RATE / 1000).toLong()
+        val negotiatedRate = getSampleRate().coerceAtLeast(44100)
+        val durationFrames = (crossfadeDurationMs * negotiatedRate / 1000L)
         nativeStartCrossfade(durationFrames, enableAutomixEq)
-        Log.d(TAG, "Crossfade started: ${crossfadeDurationMs}ms (${durationFrames} frames), automixEQ=$enableAutomixEq")
+        Log.i("KiloEngine", "crossfadeStart durationMs=$crossfadeDurationMs frames=$durationFrames negotiatedRate=$negotiatedRate automixEQ=$enableAutomixEq")
     }
 
     /**

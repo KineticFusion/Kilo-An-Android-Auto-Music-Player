@@ -89,46 +89,18 @@ class NativeCrossfadeController(
     private var defaultCrossfadeMs = 8000L
 
     /**
-     * Initialize the controller and native mixer.
-     * Must be called before prepare().
+     * Split-Plane v3.9.0: No longer allocates duplicate ExoPlayers eagerly.
+     * Primary player is owned by VybeMediaService; Deck B is managed lazily by
+     * NativeCrossfadeIntegration.
      */
     fun initialize(): Boolean {
-        if (initialized.getAndSet(true)) {
-            Log.d(TAG, "Already initialized")
-            return true
-        }
-
-        // Initialize native audio engine
+        if (initialized.getAndSet(true)) return true
         val success = NativeAudioEngine.initialize(context)
         if (!success) {
             initialized.set(false)
-            Log.e(TAG, "Failed to initialize native audio engine")
             return false
         }
-
-        // Create Deck A (primary) player with AudioProcessor
-        deckAProcessor = DeckAudioProcessor(DeckAudioProcessor.DECK_A) { backpressure ->
-            // Handle backpressure if needed
-        }
-
-        deckAPlayer = createPlayerWithProcessor(deckAProcessor!!)
-
-        // Create Deck B (standby) player with AudioProcessor
-        deckBProcessor = DeckAudioProcessor(DeckAudioProcessor.DECK_B) { backpressure ->
-            // Handle backpressure
-        }
-
-        deckBPlayer = createPlayerWithProcessor(deckBProcessor!!)
-
-        // Deck B starts muted (will be mixed by native engine)
-        deckBPlayer?.volume = 0f
-        deckBPlayer?.setHandleAudioBecomingNoisy(false)
-
-        // Set up listeners
-        setupDeckAListener()
-        setupDeckBListener()
-
-        Log.i(TAG, "NativeCrossfadeController initialized with native mixer")
+        Log.i(TAG, "NativeCrossfadeController initialized in lazy Split-Plane mode (zero shadow ExoPlayers)")
         return true
     }
 

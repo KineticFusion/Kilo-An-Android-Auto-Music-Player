@@ -12,4 +12,4 @@ android {
     }
 }
 
-dependencies { implementation("androidx.media3:media3-common:1.4.1") }
+dependencies { implementation("androidx.media3:media3-common:1.11.2") }

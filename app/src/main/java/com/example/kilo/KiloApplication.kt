@@ -17,6 +17,9 @@ class KiloApplication : Application(), ImageLoaderFactory {
         @Volatile
         lateinit var appContext: Context
             private set
+
+        val appContextOrNull: Context?
+            get() = if (::appContext.isInitialized) appContext else null
     }
 
     override fun onCreate() {
@@ -24,6 +27,13 @@ class KiloApplication : Application(), ImageLoaderFactory {
         appContext = applicationContext
         runCatching { PlaybackMainThreadMonitor.start() }
         runCatching { PlaybackWarmupManager.initialize(this) }
+        runCatching { com.example.kilo.ui.sunpop.SunpopThemeManager.load(this) }
+        runCatching { com.example.kilo.ui.sunpop.HomeLayoutManager.load(this) }
+        runCatching { com.example.kilo.ui.sunpop.PlayerStyleManager.load(this) }
+        runCatching { com.example.kilo.ui.sunpop.PlayerRecipeManager.load(this) }
+        runCatching { com.example.kilo.ui.sunpop.InvertedOrbitManager.load(this) }
+        runCatching { com.example.kilo.ui.sunpop.SunpopIconManager.load(this) }
+        runCatching { com.example.kilo.discovery.spark.SparkDiscoveryEngine.load(this) }
 
         // Initialize Sing singleton early so it's ready for both UI and playback service
         CoroutineScope(Dispatchers.IO).launch {

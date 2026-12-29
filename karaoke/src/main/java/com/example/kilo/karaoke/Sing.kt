@@ -528,6 +528,16 @@ class Sing(
         setMemoryPatternOptimization(true)
     }
 
+    /** Explicitly release ONNX native memory when Live Mashup Deck / Sing Mode closes. */
+    fun releaseAiSessions() {
+        runCatching { vocalsSession?.close() }
+        runCatching { accompanimentSession?.close() }
+        runCatching { ovrSession?.close() }
+        vocalsSession = null
+        accompanimentSession = null
+        ovrSession = null
+    }
+
     /** Pre-warms the ONNX vocals session on a background thread so Sing Mode activates immediately. */
     fun prewarmAiSessionIfReady() {
         if (_selectedEngine.value == KaraokeModelEngine.DSP_ONLY) return

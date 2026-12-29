@@ -47,16 +47,20 @@ class DeckAudioProcessor(
     private val scope = CoroutineScope(Dispatchers.IO)
     private var monitorJob: Job? = null
 
+    private var configuredEncoding: Int = AudioFormat.ENCODING_PCM_FLOAT
+    private var configuredChannels: Int = NativeAudioEngine.INTERNAL_CHANNEL_COUNT
+
     override fun configure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
-        // We accept any input format, output is always 48kHz stereo float32
-        // ExoPlayer will handle resampling/channel conversion before calling queueInput
+        // Accept both PCM_16BIT and PCM_FLOAT cleanly and normalize to float internally
+        configuredEncoding = inputAudioFormat.encoding
+        configuredChannels = inputAudioFormat.channelCount.coerceAtLeast(1)
         val outputFormat = AudioProcessor.AudioFormat(
-            NativeAudioEngine.INTERNAL_SAMPLE_RATE,
+            inputAudioFormat.sampleRate.takeIf { it > 0 } ?: NativeAudioEngine.INTERNAL_SAMPLE_RATE,
             NativeAudioEngine.INTERNAL_CHANNEL_COUNT,
             AudioFormat.ENCODING_PCM_FLOAT
         )
 
-        Log.d(TAG, "Deck $deckId configured: ${inputAudioFormat.sampleRate}Hz -> ${outputFormat.sampleRate}Hz float32")
+        Log.d(TAG, "Deck $deckId configured: ${inputAudioFormat.sampleRate}Hz enc=$configuredEncoding ch=$configuredChannels -> ${outputFormat.sampleRate}Hz float32")
         return outputFormat
     }
 
@@ -82,27 +86,40 @@ class DeckAudioProcessor(
         val remainingBytes = inputBuffer.remaining()
         if (remainingBytes == 0) return
 
-        val framesAvailable = remainingBytes / (2 * NativeAudioEngine.INTERNAL_CHANNEL_COUNT) // Assume 16-bit for safety
+        val bytesPerSample = if (configuredEncoding == AudioFormat.ENCODING_PCM_FLOAT) 4 else 2
+        val channels = configuredChannels.coerceAtLeast(1)
+        val framesAvailable = remainingBytes / (bytesPerSample * channels)
         val framesToProcess = minOf(framesAvailable, INPUT_BUFFER_SIZE)
+        if (framesToProcess <= 0) {
+            inputBuffer.position(inputBuffer.limit())
+            return
+        }
 
         inputBuffer.order(ByteOrder.nativeOrder())
 
-        // Check if input is float32 (4 bytes per sample) or int16 (2 bytes per sample)
-        // Media3 typically provides float32 after the default processing chain
-        val isFloatInput = (remainingBytes % (4 * NativeAudioEngine.INTERNAL_CHANNEL_COUNT) == 0)
-
-        if (isFloatInput) {
-            // Already float32 - copy directly
-            inputBuffer.asFloatBuffer().get(floatBuffer, 0, framesToProcess * NativeAudioEngine.INTERNAL_CHANNEL_COUNT)
+        if (configuredEncoding == AudioFormat.ENCODING_PCM_FLOAT) {
+            val fb = inputBuffer.asFloatBuffer()
+            if (channels == 2) {
+                fb.get(floatBuffer, 0, framesToProcess * 2)
+            } else {
+                for (i in 0 until framesToProcess) {
+                    val mono = fb.get(i * channels)
+                    floatBuffer[i * 2] = mono
+                    floatBuffer[i * 2 + 1] = mono
+                }
+            }
         } else {
-            // Convert int16 to float32 (-32768..32767 -> -1.0..1.0)
-            val shortBuffer = inputBuffer.asShortBuffer()
-            for (i in 0 until framesToProcess * NativeAudioEngine.INTERNAL_CHANNEL_COUNT) {
-                floatBuffer[i] = shortBuffer.get(i) / 32768.0f
+            val sb = inputBuffer.asShortBuffer()
+            for (i in 0 until framesToProcess) {
+                val l = sb.get(i * channels) / 32768.0f
+                val r = if (channels >= 2) sb.get(i * channels + 1) / 32768.0f else l
+                floatBuffer[i * 2] = l
+                floatBuffer[i * 2 + 1] = r
             }
         }
+        inputBuffer.position(inputBuffer.limit())
 
-        // Push to native mixer
+        // Push to native MixBus (normalized float32 stereo)
         val framesWritten = NativeAudioEngine.pushPcm(deckId, floatBuffer, framesToProcess)
 
         if (framesWritten < framesToProcess) {

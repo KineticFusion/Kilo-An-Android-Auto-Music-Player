@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -8,19 +9,13 @@
 /**
  * Lock-free Single-Producer Single-Consumer (SPSC) Ring Buffer for float32 audio samples.
  * Designed for real-time audio with zero allocations in the hot path.
- * Supports stereo interleaved (L,R,L,R,...) format.
+ * Supports stereo interleaved (L,R,L,R,...) format and dynamic sizing based on negotiated
+ * Oboe sample rate.
  */
 class SpscRingBuffer {
 public:
     explicit SpscRingBuffer(size_t capacityFrames) {
-        // Round up to power of 2 for fast modulo via bitmask
-        size_t capacity = 1;
-        while (capacity < capacityFrames * 2) { // *2 for stereo interleaved
-            capacity <<= 1;
-        }
-        buffer_.resize(capacity);
-        mask_ = capacity - 1;
-        capacityFrames_ = capacityFrames;
+        resize(capacityFrames);
     }
 
     // Non-copyable, non-movable (due to atomic members)
@@ -30,11 +25,28 @@ public:
     SpscRingBuffer& operator=(SpscRingBuffer&&) = delete;
 
     /**
+     * Dynamically resize the ring buffer. MUST only be called while the Oboe stream is
+     * stopped/closed (no concurrent producer or consumer access).
+     */
+    void resize(size_t capacityFrames) {
+        const size_t safeFrames = std::max<size_t>(capacityFrames, 1024);
+        size_t capacity = 1;
+        while (capacity < safeFrames * 2) { // *2 for stereo interleaved
+            capacity <<= 1;
+        }
+        buffer_.assign(capacity, 0.0f);
+        mask_ = capacity - 1;
+        capacityFrames_ = safeFrames;
+        writeIndex_.store(0, std::memory_order_relaxed);
+        readIndex_.store(0, std::memory_order_relaxed);
+    }
+
+    /**
      * Push interleaved stereo frames (float32) from producer thread (AudioProcessor).
      * Returns number of frames actually written (may be less than requested if full).
      */
     size_t push(const float* data, size_t numFrames) {
-        const size_t numSamples = numFrames * 2; // stereo interleaved
+        if (!data || numFrames == 0 || buffer_.empty()) return 0;
         const size_t writePos = writeIndex_.load(std::memory_order_relaxed);
         const size_t readPos = readIndex_.load(std::memory_order_acquire);
 
@@ -51,10 +63,7 @@ public:
         const size_t writeIdx = writePos & mask_;
         const size_t firstChunk = std::min(samplesToWrite, buffer_.size() - writeIdx);
 
-        // Copy first chunk
         std::copy(data, data + firstChunk, buffer_.begin() + writeIdx);
-
-        // Copy wrap-around chunk if needed
         if (firstChunk < samplesToWrite) {
             std::copy(data + firstChunk, data + samplesToWrite, buffer_.begin());
         }
@@ -68,7 +77,7 @@ public:
      * Returns number of frames actually read (may be less than requested if empty).
      */
     size_t pop(float* data, size_t numFrames) {
-        const size_t numSamples = numFrames * 2;
+        if (!data || numFrames == 0 || buffer_.empty()) return 0;
         const size_t readPos = readIndex_.load(std::memory_order_relaxed);
         const size_t writePos = writeIndex_.load(std::memory_order_acquire);
 
@@ -85,10 +94,7 @@ public:
         const size_t readIdx = readPos & mask_;
         const size_t firstChunk = std::min(samplesToRead, buffer_.size() - readIdx);
 
-        // Copy first chunk
         std::copy(buffer_.begin() + readIdx, buffer_.begin() + readIdx + firstChunk, data);
-
-        // Copy wrap-around chunk if needed
         if (firstChunk < samplesToRead) {
             std::copy(buffer_.begin(), buffer_.begin() + (samplesToRead - firstChunk), data + firstChunk);
         }
@@ -97,9 +103,6 @@ public:
         return framesToRead;
     }
 
-    /**
-     * Peek at available frames without consuming (for monitoring/backpressure).
-     */
     size_t availableFrames() const {
         const size_t writePos = writeIndex_.load(std::memory_order_acquire);
         const size_t readPos = readIndex_.load(std::memory_order_acquire);
@@ -109,21 +112,13 @@ public:
         return available / 2;
     }
 
-    /**
-     * Get capacity in frames.
-     */
     size_t capacityFrames() const { return capacityFrames_; }
 
-    /**
-     * Get fill ratio [0.0, 1.0] for backpressure decisions.
-     */
     float fillRatio() const {
+        if (capacityFrames_ == 0) return 0.0f;
         return static_cast<float>(availableFrames()) / static_cast<float>(capacityFrames_);
     }
 
-    /**
-     * Clear the buffer (call from producer thread only).
-     */
     void clear() {
         writeIndex_.store(0, std::memory_order_relaxed);
         readIndex_.store(0, std::memory_order_relaxed);

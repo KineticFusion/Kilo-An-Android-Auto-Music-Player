@@ -17,8 +17,8 @@ android {
 }
 
 dependencies {
-    api("androidx.media3:media3-common:1.4.1")
-    api("androidx.media3:media3-session:1.4.1")
+    api("androidx.media3:media3-common:1.11.2")
+    api("androidx.media3:media3-session:1.11.2")
     api("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.1")
     api("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.1")
 }

@@ -57,8 +57,8 @@ dependencies {
     implementation("io.coil-kt:coil-compose:2.7.0")
 
     // Audio processing
-    implementation("androidx.media3:media3-common:1.6.1")
-    implementation("androidx.media3:media3-exoplayer:1.6.1")
+    implementation("androidx.media3:media3-common:1.11.2")
+    implementation("androidx.media3:media3-exoplayer:1.11.2")
 
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))

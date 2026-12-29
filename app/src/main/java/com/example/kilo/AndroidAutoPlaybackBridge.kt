@@ -73,8 +73,9 @@ object AndroidAutoPlaybackBridge {
             id.startsWith("radio:") -> sourceUri?.takeIf {
                 it.scheme?.lowercase() in setOf("http", "https")
             }
-            sourceUri?.scheme?.lowercase() in setOf("http", "https", "content", "file", "android.resource") -> sourceUri
-            else -> Uri.parse("vybe://stream/$id")
+            sourceUri?.scheme?.lowercase() in setOf("content", "file", "android.resource") -> sourceUri
+            // Canonical Split-Plane URI: never store expiring raw HTTPS URLs inside queued MediaItems
+            else -> com.example.kilo.playback.engine.CanonicalMediaUri.forTrack(id)
         }
         if (playable && uri == null) {
             Log.w(TAG, "reject callback=$callback id=$id reason=invalid_uri")
@@ -106,13 +107,10 @@ object AndroidAutoPlaybackBridge {
                 AndroidAutoCacheManager.warmArtwork(art.toString())
             }
         }
-        val artworkData = sourceMetadata.artworkData
-            ?: sourceMetadata.artworkUri?.let { art ->
-                if (art.scheme?.lowercase() in setOf("http", "https")) {
-                    AndroidAutoCacheManager.cachedArtwork(art.toString())
-                } else null
-            }
-        artworkData?.let { data -> metadata.setArtworkData(data, sourceMetadata.artworkDataType) }
+        // Keep queued MediaItems lightweight: use artwork URIs instead of large inline bitmap byte arrays.
+        if (browsable) {
+            sourceMetadata.artworkData?.let { data -> metadata.setArtworkData(data, sourceMetadata.artworkDataType) }
+        }
         val ready = item.buildUpon()
             .setMediaId(id)
             .setMediaMetadata(metadata.build())
@@ -159,7 +157,7 @@ object AndroidAutoPlaybackBridge {
         val ready = validate(item, "playback_handoff") ?: return null
         if (ready.mediaMetadata.isPlayable != true) return ready
         val uri = ready.localConfiguration?.uri ?: return null
-        if (uri.scheme != "vybe") return ready
+        if (!com.example.kilo.playback.engine.CanonicalMediaUri.isCanonical(uri)) return ready
         AutoSearchDiagnostics.searchClick(ready.mediaId)
         val startedAt = SystemClock.elapsedRealtime()
         val info = PlaybackFallbackCoordinator.resolve(context.applicationContext, ready.mediaId)
@@ -194,7 +192,7 @@ object AndroidAutoPlaybackBridge {
         if (browsable) metadata.setFolderType(MediaMetadata.FOLDER_TYPE_MIXED)
         val item = MediaItem.Builder()
             .setMediaId(id)
-            .apply { if (!browsable) setUri("vybe://stream/$id") }
+            .apply { if (!browsable) setUri(com.example.kilo.playback.engine.CanonicalMediaUri.forTrack(id)) }
             .setMediaMetadata(metadata.build())
             .build()
         return validate(item, "onGetItem_recovery")

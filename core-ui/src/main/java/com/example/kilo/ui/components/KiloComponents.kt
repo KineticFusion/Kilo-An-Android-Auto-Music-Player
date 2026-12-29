@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -60,11 +61,18 @@ fun KiloCard(
     contentPadding: Dp = KiloSpacing.standard,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val design = LocalKiloDesign.current
+    val resolvedBorder = borderBrush ?: Brush.verticalGradient(
+        listOf(
+            design.foreground.copy(alpha = if (design.background.luminance() > 0.45f) 0.14f else 0.18f),
+            design.foreground.copy(alpha = 0.05f)
+        )
+    )
     Column(
         modifier = modifier
             .clip(shape)
             .then(if (backgroundBrush != null) Modifier.background(backgroundBrush) else Modifier.background(containerColor))
-            .then(if (borderBrush != null) Modifier.border(borderWidth, borderBrush, shape) else Modifier)
+            .border(borderWidth, resolvedBorder, shape)
             .padding(contentPadding),
         content = content
     )
@@ -129,27 +137,62 @@ fun KiloMoodCard(
     height: Dp = 124.dp,
     onClick: () -> Unit
 ) {
-    val shape = RoundedCornerShape(20.dp)
+    val shape = RoundedCornerShape(22.dp)
+    val lip = Color(
+        red = (accent.red * 0.72f).coerceIn(0f, 1f),
+        green = (accent.green * 0.72f).coerceIn(0f, 1f),
+        blue = (accent.blue * 0.72f).coerceIn(0f, 1f),
+        alpha = 1f
+    )
+    val onAccent = if (accent.luminance() > 0.62f) Color(0xFF151B33) else Color.White
     Box(
-        modifier = modifier.width(width).height(height).clip(shape)
-            .background(Brush.linearGradient(listOf(accent.copy(alpha = if (selected) 0.58f else 0.34f), Color(0xFF151722), Color(0xFF101117))))
-            .then(if (selected) Modifier.border(1.5.dp, accent.copy(alpha = 0.9f), shape) else Modifier.border(1.dp, Color.White.copy(alpha = 0.10f), shape))
+        modifier = modifier
+            .width(width)
+            .height(height)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(14.dp)
     ) {
-        Canvas(Modifier.align(Alignment.TopEnd).size(54.dp)) {
-            drawCircle(color = accent.copy(alpha = 0.16f), radius = size.minDimension * 0.47f)
-            val heights = listOf(0.34f, 0.62f, 0.92f, 0.56f, 0.76f)
-            heights.forEachIndexed { index, fraction ->
-                val x = size.width * (0.25f + index * 0.13f)
-                val centerY = size.height * 0.5f
-                val half = size.height * fraction * 0.28f
-                drawLine(accent.copy(alpha = 0.92f), Offset(x, centerY - half), Offset(x, centerY + half), strokeWidth = 2.4.dp.toPx(), cap = StrokeCap.Round)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(top = 4.dp)
+                .clip(shape)
+                .background(lip)
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(bottom = 4.dp)
+                .clip(shape)
+                .background(
+                    Brush.linearGradient(
+                        listOf(
+                            accent,
+                            Color(
+                                red = (accent.red * 0.88f + 0.1f).coerceIn(0f, 1f),
+                                green = (accent.green * 0.84f + 0.06f).coerceIn(0f, 1f),
+                                blue = (accent.blue * 0.90f + 0.1f).coerceIn(0f, 1f),
+                                alpha = 1f
+                            )
+                        )
+                    )
+                )
+                .border(if (selected) 2.5.dp else 1.4.dp, Color.White.copy(alpha = if (selected) 0.95f else 0.55f), shape)
+                .padding(14.dp)
+        ) {
+            Canvas(Modifier.align(Alignment.TopEnd).size(50.dp)) {
+                drawCircle(color = Color.White.copy(alpha = 0.22f), radius = size.minDimension * 0.45f)
+                val heights = listOf(0.34f, 0.62f, 0.92f, 0.56f, 0.76f)
+                heights.forEachIndexed { index, fraction ->
+                    val x = size.width * (0.25f + index * 0.13f)
+                    val centerY = size.height * 0.5f
+                    val half = size.height * fraction * 0.26f
+                    drawLine(onAccent.copy(alpha = 0.92f), Offset(x, centerY - half), Offset(x, centerY + half), strokeWidth = 2.4.dp.toPx(), cap = StrokeCap.Round)
+                }
             }
-        }
-        Column(Modifier.align(Alignment.BottomStart)) {
-            Text(title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(if (selected) "Selected" else "Play this mood", color = Color.White.copy(alpha = 0.68f), fontSize = 11.sp, maxLines = 1)
+            Column(Modifier.align(Alignment.BottomStart)) {
+                Text(title, color = onAccent, fontSize = 15.sp, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(if (selected) "Active vibe" else "Tap to play", color = onAccent.copy(alpha = 0.84f), fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            }
         }
     }
 }
@@ -185,8 +228,10 @@ fun KiloAlbumCard(title: String, subtitle: String? = null, modifier: Modifier = 
 
 @Composable
 fun KiloButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
-    Button(onClick = onClick, modifier = modifier.defaultMinSize(minHeight = 48.dp), enabled = enabled, colors = ButtonDefaults.buttonColors(containerColor = LocalKiloDesign.current.accent)) {
-        Text(text, color = Color.Black, fontWeight = FontWeight.Bold)
+    val accent = LocalKiloDesign.current.accent
+    val onAccent = if (accent.luminance() > 0.5f) Color(0xFF151826) else Color.White
+    Button(onClick = onClick, modifier = modifier.defaultMinSize(minHeight = 48.dp), enabled = enabled, colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = onAccent)) {
+        Text(text, color = onAccent, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -198,7 +243,7 @@ fun KiloFloatingAction(onClick: () -> Unit, content: @Composable () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun KiloBottomSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface, content = content)
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = LocalKiloDesign.current.surface, contentColor = LocalKiloDesign.current.foreground, content = content)
 }
 
 @Composable

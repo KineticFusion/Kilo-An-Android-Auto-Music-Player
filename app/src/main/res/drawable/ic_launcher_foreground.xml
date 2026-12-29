@@ -1,40 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path android:pathData="M33,8 L75,8 C90.5,8 100,17.5 100,33 L100,75 C100,90.5 90.5,100 75,100 L33,100 C17.5,100 8,90.5 8,75 L8,33 C8,17.5 17.5,8 33,8 Z">
-        <aapt:attr name="android:fillColor">
-            <gradient android:type="linear" android:startX="8" android:startY="90" android:endX="100" android:endY="18">
-                <item android:offset="0" android:color="#7C3AED" />
-                <item android:offset="0.52" android:color="#2563EB" />
-                <item android:offset="1" android:color="#06B6D4" />
-            </gradient>
-        </aapt:attr>
-    </path>
-    <path android:pathData="M54,16 C74.99,16 92,33.01 92,54 C92,74.99 74.99,92 54,92 C33.01,92 16,74.99 16,54 C16,33.01 33.01,16 54,16 Z"
-        android:fillColor="#0A1026" />
-    <path android:pathData="M31,49 L31,59 M40,40 L40,68 M49,31 L49,77"
-        android:strokeWidth="7"
-        android:strokeLineCap="round">
-        <aapt:attr name="android:strokeColor">
-            <gradient android:type="linear" android:startX="30" android:startY="74" android:endX="49" android:endY="31">
-                <item android:offset="0" android:color="#7C3AED" />
-                <item android:offset="0.58" android:color="#653BFF" />
-                <item android:offset="1" android:color="#B24CFF" />
-            </gradient>
-        </aapt:attr>
-    </path>
-    <path android:pathData="M53,54 L77,34 M53,54 L77,74"
-        android:strokeWidth="9"
+    <!-- KILO Steering-Wheel × Radial EQ Logo — Sunpop Classic Artstyle -->
+    <!-- Soft outer white die-cut glow backing -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,22 A32,32 0 1,0 54,86 A32,32 0 1,0 54,22 Z"
+        android:fillAlpha="0.92" />
+
+    <!-- Bottom Left & Right curved steering rim arcs -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeWidth="6.5"
         android:strokeLineCap="round"
-        android:strokeLineJoin="round">
+        android:pathData="M31,70 A27,27 0 0,0 49,80.5">
         <aapt:attr name="android:strokeColor">
-            <gradient android:type="linear" android:startX="51" android:startY="54" android:endX="77" android:endY="54">
-                <item android:offset="0" android:color="#4E46FF" />
-                <item android:offset="0.56" android:color="#168FFF" />
-                <item android:offset="1" android:color="#06C5E8" />
+            <gradient android:type="linear" android:startX="28" android:startY="68" android:endX="50" android:endY="82">
+                <item android:offset="0" android:color="#22D3EE" />
+                <item android:offset="1" android:color="#7C3AED" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path
+        android:fillColor="#00000000"
+        android:strokeWidth="6.5"
+        android:strokeLineCap="round"
+        android:pathData="M59,80.5 A27,27 0 0,0 77,70">
+        <aapt:attr name="android:strokeColor">
+            <gradient android:type="linear" android:startX="58" android:startY="82" android:endX="80" android:endY="68">
+                <item android:offset="0" android:color="#FF5038" />
+                <item android:offset="1" android:color="#F59E0B" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Upper radial equalizer bars (13 crisp Sunpop candy segments fanning symmetrically) -->
+    <!-- Left outer to center to right outer -->
+    <path android:strokeColor="#06B6D4" android:strokeWidth="4.2" android:strokeLineCap="round" android:fillColor="#00000000" android:pathData="M29,63 L24,64.5" />
+    <path android:strokeColor="#22D3EE" android:strokeWidth="4.2" android:strokeLineCap="round" android:fillColor="#00000000" android:pathData="M28,55 L22.5,55" />
+    <path android:strokeColor="#3B82F6" android:strokeWidth="4.2" android:strokeLineCap="round" android:fillColor="#00000000" android:pathData="M29,46 L23,44.2" />
+    <path android:strokeColor="#7C3AED" android:strokeWidth="4.2" android:strokeLineCap="round" android:fillColor="#00000000" android:pathData="M33,38 L27.8,34.8" />
+    <path android:strokeColor="#A855F7" android:strokeWidth="4.2" android:strokeLineCap="round" android:fillColor="#00000000" android:pathData="M39,32 L35.2,26.8" />
+    <path android:strokeColor="#EC4899" android:strokeWidth="4.2" android:strokeLineCap="round" android:fillColor="#00000000" android:pathData="M46,28.5 L44.0,22.2" />
+    <!-- Center tallest 12-o'clock peak bar (Acid-Lime / Spark accent!) -->
+    <path android:strokeColor="#C8FF1A" android:strokeWidth="5.0" android:strokeLineCap="round" android:fillColor="#00000000" android:pathData="M54,27.5 L54,19.5" />
+    <path android:strokeColor="#FF5038" android:strokeWidth="4.2" android:strokeLineCap="round" android:fillColor="#00000000" android:pathData="M62,28.5 L64.0,22.2" />
+    <path android:strokeColor="#FB923C" android:strokeWidth="4.2" android:strokeLineCap="round" android:fillColor="#00000000" android:pathData="M69,32 L72.8,26.8" />
+    <path android:strokeColor="#FACC15" android:strokeWidth="4.2" android:strokeLineCap="round" android:fillColor="#00000000" android:pathData="M75,38 L80.2,34.8" />
+    <path android:strokeColor="#14B8A6" android:strokeWidth="4.2" android:strokeLineCap="round" android:fillColor="#00000000" android:pathData="M79,46 L85.0,44.2" />
+    <path android:strokeColor="#0EA5E9" android:strokeWidth="4.2" android:strokeLineCap="round" android:fillColor="#00000000" android:pathData="M80,55 L85.5,55" />
+    <path android:strokeColor="#22D3EE" android:strokeWidth="4.2" android:strokeLineCap="round" android:fillColor="#00000000" android:pathData="M79,63 L84,64.5" />
+
+    <!-- 3 Steering-Wheel Spokes (coral glossy gradient) -->
+    <path android:strokeColor="#FF5038" android:strokeWidth="7.5" android:strokeLineCap="round" android:fillColor="#00000000" android:pathData="M45,51 L33.5,46.5" />
+    <path android:strokeColor="#FF5038" android:strokeWidth="7.5" android:strokeLineCap="round" android:fillColor="#00000000" android:pathData="M63,51 L74.5,46.5" />
+    <path android:strokeColor="#E03824" android:strokeWidth="7.5" android:strokeLineCap="round" android:fillColor="#00000000" android:pathData="M54,63 L54,79" />
+
+    <!-- Center Hub Circle (white sticker border + glossy coral face) -->
+    <path android:fillColor="#FFFFFF" android:pathData="M54,44.5 A9.5,9.5 0 1,0 54,63.5 A9.5,9.5 0 1,0 54,44.5 Z" />
+    <path android:pathData="M54,46.5 A7.5,7.5 0 1,0 54,61.5 A7.5,7.5 0 1,0 54,46.5 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="47" android:startY="46" android:endX="61" android:endY="62">
+                <item android:offset="0" android:color="#FF785A" />
+                <item android:offset="1" android:color="#D9321C" />
             </gradient>
         </aapt:attr>
     </path>

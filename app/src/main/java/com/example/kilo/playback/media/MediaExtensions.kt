@@ -39,7 +39,7 @@ fun SongItemClean.toMediaItem(): MediaItem {
         }
         MediaItem.Builder()
             .setMediaId(vid)
-            .setUri(localDirectUri?.let(Uri::parse) ?: Uri.parse("vybe://stream/$vid"))
+            .setUri(localDirectUri?.let(Uri::parse) ?: com.example.kilo.playback.engine.CanonicalMediaUri.forTrack(vid))
             .setMediaMetadata(meta.build())
             .build()
     }

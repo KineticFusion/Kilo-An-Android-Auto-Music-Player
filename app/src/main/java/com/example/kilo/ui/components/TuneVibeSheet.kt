@@ -10,10 +10,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.kilo.domain.discovery.DiscoveryEngine
+import com.example.kilo.ui.sunpop.LocalSunpopPalette
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -23,11 +25,14 @@ fun TuneVibeBottomSheet(
     onDismiss: () -> Unit
 ) {
     val cfg by DiscoveryEngine.tuneVibe.collectAsState()
+    val p = LocalSunpopPalette.current
+    val sheetAccent = if (accent == Color.Unspecified) p.ctaFill else accent
+    val onAccent = if (sheetAccent.luminance() > 0.55f) Color(0xFF151826) else Color.White
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF0D1626),
-        contentColor = Color(0xFFF1F5FA)
+        containerColor = p.elevated,
+        contentColor = p.ink
     ) {
         Column(
             modifier = Modifier
@@ -41,11 +46,11 @@ fun TuneVibeBottomSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Rounded.Tune, contentDescription = null, tint = accent)
-                    Text("Tune Vibe · Discovery", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color(0xFFF1F5FA))
+                    Icon(Icons.Rounded.Tune, contentDescription = null, tint = sheetAccent)
+                    Text("Tune Vibe · Discovery", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = p.ink)
                 }
                 IconButton(onClick = onDismiss) {
-                    Icon(Icons.Default.Close, contentDescription = "Close", tint = Color(0xFF8E9FB5))
+                    Icon(Icons.Default.Close, contentDescription = "Close", tint = p.mutedInk)
                 }
             }
 
@@ -54,7 +59,7 @@ fun TuneVibeBottomSheet(
                 leftLabel = "Uncharted",
                 rightLabel = "Comfort",
                 value = cfg.familiarity,
-                accent = accent,
+                accent = sheetAccent,
                 onChange = { DiscoveryEngine.updateTuneVibe(cfg.copy(familiarity = it)) }
             )
             VibeSliderRow(
@@ -62,7 +67,7 @@ fun TuneVibeBottomSheet(
                 leftLabel = "Chill",
                 rightLabel = "Hype",
                 value = cfg.energy,
-                accent = accent,
+                accent = sheetAccent,
                 onChange = { DiscoveryEngine.updateTuneVibe(cfg.copy(energy = it)) }
             )
             VibeSliderRow(
@@ -70,7 +75,7 @@ fun TuneVibeBottomSheet(
                 leftLabel = "Classics",
                 rightLabel = "New Releases",
                 value = cfg.era,
-                accent = accent,
+                accent = sheetAccent,
                 onChange = { DiscoveryEngine.updateTuneVibe(cfg.copy(era = it)) }
             )
 
@@ -80,8 +85,8 @@ fun TuneVibeBottomSheet(
                     onDismiss()
                 },
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color(0xFF080E18))
+                shape = RoundedCornerShape(16.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = sheetAccent, contentColor = onAccent)
             ) {
                 Text("Play Forgotten Gems Vault", fontWeight = FontWeight.Bold)
             }
@@ -99,19 +104,20 @@ private fun VibeSliderRow(
     accent: Color,
     onChange: (Float) -> Unit
 ) {
+    val p = LocalSunpopPalette.current
     Column {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+            Text(title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = p.ink)
             Text("${(value * 100).toInt()}%", fontSize = 12.sp, color = accent, fontWeight = FontWeight.Bold)
         }
         Slider(
             value = value,
             onValueChange = onChange,
-            colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent)
+            colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent, inactiveTrackColor = p.mutedInk.copy(alpha = 0.25f))
         )
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(leftLabel, fontSize = 11.sp, color = Color(0xFF8E9FB5))
-            Text(rightLabel, fontSize = 11.sp, color = Color(0xFF8E9FB5))
+            Text(leftLabel, fontSize = 11.sp, color = p.mutedInk)
+            Text(rightLabel, fontSize = 11.sp, color = p.mutedInk)
         }
     }
 }

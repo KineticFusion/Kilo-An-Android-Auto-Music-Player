@@ -322,7 +322,9 @@ object StreamAutoHealManager {
             // Store recovery info in PlayerHolder for resume coordination
             val recovery = ErrorRecovery(
                 positionMs = state.resumePositionMs,
-                shouldResume = shouldResume && (exoPlayer.playWhenReady || PlayerHolder.getPlayer()?.playWhenReady == true),
+                shouldResume = shouldResume && com.example.kilo.playback.engine.PlaybackIntentGuard.canBackgroundResume(
+                    "stream_auto_heal", exoPlayer.isPlaying, exoPlayer.playWhenReady, state.mediaId
+                ),
                 attempt = state.attempt,
                 queueGeneration = 0  // PlaybackCommandLedger removed in new architecture
             )

@@ -37,108 +37,105 @@ class BackgroundPlaybackCoordinator(
         BackgroundPlaybackMetrics.event("ownership_detached", "player=${System.identityHashCode(player)}")
     }
 
-    fun play() = command("play", intent = PlaybackCommandLedger.Intent.PLAY) { player.play() }
-    fun pause() = command("pause", intent = PlaybackCommandLedger.Intent.PAUSE) { player.pause() }
+    fun play() = command("play", intent = PlaybackCommandLedger.Intent.PLAY) {
+        com.example.kilo.playback.engine.PlaybackIntentGuard.markExplicitPlay("session_play")
+        player.play()
+    }
+    fun pause() = command("pause", intent = PlaybackCommandLedger.Intent.PAUSE) {
+        crossfadeOrchestrator?.cancel("manual_pause")
+        com.example.kilo.playback.engine.PlaybackIntentGuard.markExplicitPauseOrStop("session_pause")
+        player.pause()
+    }
     fun toggle() = if (player.playWhenReady) pause() else play()
     fun prepare() = command("prepare") { player.prepare() }
-    fun stop() = command("stop", intent = PlaybackCommandLedger.Intent.STOP) { player.stop() }
+    fun stop() = command("stop", intent = PlaybackCommandLedger.Intent.STOP) {
+        crossfadeOrchestrator?.cancel("manual_stop")
+        com.example.kilo.playback.engine.PlaybackIntentGuard.markExplicitPauseOrStop("session_stop")
+        player.stop()
+    }
     fun setPlayWhenReady(value: Boolean) = command(
         "play_when_ready", "value=$value",
         intent = if (value) PlaybackCommandLedger.Intent.PLAY else PlaybackCommandLedger.Intent.PAUSE
-    ) { player.playWhenReady = value }
+    ) {
+        if (!value) {
+            crossfadeOrchestrator?.cancel("manual_play_when_ready_false")
+            com.example.kilo.playback.engine.PlaybackIntentGuard.markExplicitPauseOrStop("session_pwr_false")
+        } else {
+            com.example.kilo.playback.engine.PlaybackIntentGuard.markExplicitPlay("session_pwr_true")
+        }
+        player.playWhenReady = value
+    }
 
     fun seekTo(positionMs: Long) = command("seek", "positionMs=$positionMs") {
+        crossfadeOrchestrator?.cancel("manual_seek")
         player.seekTo(positionMs.coerceAtLeast(0L))
     }
 
-    fun seekToDefaultPosition() = command("seek_default") { player.seekToDefaultPosition() }
+    fun seekToDefaultPosition() = command("seek_default") {
+        crossfadeOrchestrator?.cancel("manual_seek_default")
+        player.seekToDefaultPosition()
+    }
     fun seekToDefaultPosition(index: Int) = command("seek_default", "index=$index") {
+        crossfadeOrchestrator?.cancel("manual_seek_default_index")
         player.seekToDefaultPosition(index)
     }
 
     fun seekTo(index: Int, positionMs: Long) = command("seek", "index=$index positionMs=$positionMs") {
+        crossfadeOrchestrator?.cancel("manual_seek_index")
         player.seekTo(index, positionMs.coerceAtLeast(0L))
     }
 
     fun seekBy(deltaMs: Long) = seekTo((player.currentPosition + deltaMs).coerceAtLeast(0L))
 
-    /** Trigger crossfade to next track if enabled, otherwise use default seekToNextMediaItem */
+    /**
+     * Split-Plane manual Next: immediately cancels any pending Deck B transition, tears down
+     * Deck B, and executes straight on primaryPlayer while preserving playWhenReady
+     * (clicking Next while playing MUST autoplay).
+     */
     fun next(playAfter: Boolean = false) = command("next", "playAfter=$playAfter", intent = if (playAfter) PlaybackCommandLedger.Intent.PLAY else null) {
         if (player.mediaItemCount > 0) {
-            val crossfadeConfig = CrossfadeConfig.read(context)
-            if (crossfadeConfig.enabled && crossfadeOrchestrator != null) {
-                // Use native crossfade for smooth transition
-                crossfadeOrchestrator!!.cancel("manual_skip_next")
-                // The crossfade orchestrator will handle the transition
-                // For now, fall back to default behavior but with crossfade preparation
-                if (player.currentMediaItemIndex < player.mediaItemCount - 1) {
-                    // Prepare next track for crossfade
-                    val nextMediaItem = player.getMediaItemAt(player.currentMediaItemIndex + 1)
-                    nextMediaItem?.let {
-                        crossfadeOrchestrator!!.prepareNext(it, crossfadeConfig.durationMs)
-                        crossfadeOrchestrator!!.startCrossfade()
-                        if (playAfter) player.play()
-                    } ?: run {
-                        player.seekToNextMediaItem()
-                        if (playAfter) player.play()
-                    }
-                } else {
-                    // At end of queue, just seek to next
-                    player.seekToNextMediaItem()
-                    if (playAfter) player.play()
-                }
-            } else {
-                player.seekToNextMediaItem()
-                if (playAfter) player.play()
-            }
+            val wasPlaying = player.playWhenReady || playAfter
+            crossfadeOrchestrator?.cancel("manual_skip_next")
+            player.seekToNextMediaItem()
+            if (wasPlaying) player.play()
         }
     }
 
     fun previous(playAfter: Boolean = false) = command("previous", "playAfter=$playAfter", intent = if (playAfter) PlaybackCommandLedger.Intent.PLAY else null) {
         if (player.mediaItemCount > 0) {
-            val crossfadeConfig = CrossfadeConfig.read(context)
-            if (crossfadeConfig.enabled && crossfadeOrchestrator != null) {
-                // Use native crossfade for smooth transition
-                crossfadeOrchestrator!!.cancel("manual_skip_previous")
-                if (player.currentMediaItemIndex > 0) {
-                    val prevMediaItem = player.getMediaItemAt(player.currentMediaItemIndex - 1)
-                    prevMediaItem?.let {
-                        crossfadeOrchestrator!!.prepareNext(it, crossfadeConfig.durationMs)
-                        crossfadeOrchestrator!!.startCrossfade()
-                        if (playAfter) player.play()
-                    } ?: run {
-                        player.seekToPreviousMediaItem()
-                        if (playAfter) player.play()
-                    }
-                } else {
-                    player.seekToPreviousMediaItem()
-                    if (playAfter) player.play()
-                }
-            } else {
-                player.seekToPreviousMediaItem()
-                if (playAfter) player.play()
-            }
+            val wasPlaying = player.playWhenReady || playAfter
+            crossfadeOrchestrator?.cancel("manual_skip_previous")
+            player.seekToPreviousMediaItem()
+            if (wasPlaying) player.play()
         }
     }
 
     fun seekNextWindow(playAfter: Boolean = false) = command("next_window", intent = if (playAfter) PlaybackCommandLedger.Intent.PLAY else null) {
+        val wasPlaying = player.playWhenReady || playAfter
+        crossfadeOrchestrator?.cancel("manual_next_window")
         player.seekToNextMediaItem()
-        if (playAfter) player.play()
+        if (wasPlaying) player.play()
     }
 
     fun seekPreviousWindow(playAfter: Boolean = false) = command("previous_window", intent = if (playAfter) PlaybackCommandLedger.Intent.PLAY else null) {
+        val wasPlaying = player.playWhenReady || playAfter
+        crossfadeOrchestrator?.cancel("manual_prev_window")
         player.seekToPreviousMediaItem()
-        if (playAfter) player.play()
+        if (wasPlaying) player.play()
     }
 
     fun seekNext(playAfter: Boolean = false) = command("next", intent = if (playAfter) PlaybackCommandLedger.Intent.PLAY else null) {
+        val wasPlaying = player.playWhenReady || playAfter
+        crossfadeOrchestrator?.cancel("manual_seek_next")
         player.seekToNext()
-        if (playAfter) player.play()
+        if (wasPlaying) player.play()
     }
 
     fun seekPrevious(playAfter: Boolean = false) = command("previous", intent = if (playAfter) PlaybackCommandLedger.Intent.PLAY else null) {
+        val wasPlaying = player.playWhenReady || playAfter
+        crossfadeOrchestrator?.cancel("manual_seek_previous")
         player.seekToPrevious()
-        if (playAfter) player.play()
+        if (wasPlaying) player.play()
     }
 
     fun setRepeatMode(mode: Int) = command("repeat", "mode=$mode") { player.repeatMode = mode }

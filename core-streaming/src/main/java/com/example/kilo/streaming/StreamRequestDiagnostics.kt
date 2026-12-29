@@ -106,7 +106,7 @@ object StreamRequestDiagnostics {
 
     fun mediaId(dataSpec: DataSpec): String {
         val uri = dataSpec.uri
-        if (uri.scheme.equals("vybe", true)) return uri.lastPathSegment.orEmpty()
+        if (uri.scheme.equals("kilo", true) || uri.scheme.equals("vybe", true)) return uri.lastPathSegment.orEmpty()
         val key = dataSpec.key.orEmpty()
         if (key.startsWith("yt:")) return key.removePrefix("yt:").substringBefore(':')
         // Current on-disk cache key is kept stable during the migration so existing warm

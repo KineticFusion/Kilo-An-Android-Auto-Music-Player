@@ -1,5 +1,7 @@
 package com.example.kilo.ui.motion
 
+import com.example.kilo.ui.sunpop.LocalSunpopPalette
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -104,7 +106,7 @@ fun MotionDemoSandbox(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(Color(0xFF12151E))
+            .background(LocalSunpopPalette.current.canvas)
             .border(1.dp, accent.copy(alpha = 0.28f), RoundedCornerShape(20.dp))
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -120,8 +122,8 @@ fun MotionDemoSandbox(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(999.dp))
-                            .background(if (selected) accent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f))
-                            .border(1.dp, if (selected) accent else Color.White.copy(alpha = 0.12f), RoundedCornerShape(999.dp))
+                            .background(if (selected) accent.copy(alpha = 0.22f) else LocalSunpopPalette.current.glassFill)
+                            .border(1.dp, if (selected) accent else LocalSunpopPalette.current.glassFill, RoundedCornerShape(999.dp))
                             .clickable { mode = idx }
                             .padding(horizontal = 10.dp, vertical = 5.dp)
                     ) {
@@ -132,13 +134,13 @@ fun MotionDemoSandbox(
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(999.dp))
-                    .background(Color.White.copy(alpha = 0.08f))
+                    .background(LocalSunpopPalette.current.glassFill)
                     .clickable { fullScreenOpen = true }
                     .padding(horizontal = 9.dp, vertical = 5.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Icon(Icons.Rounded.Fullscreen, contentDescription = "Full-Screen Preview", tint = accent, modifier = Modifier.size(14.dp))
-                    Text("Full Preview", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Full Preview", color = LocalSunpopPalette.current.ink, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -194,7 +196,7 @@ private fun DemoPlayerStage(accent: Color) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .background(Brush.verticalGradient(listOf(track.c1.copy(alpha = 0.22f), Color(0xFF0A0C12))))
+            .background(Brush.verticalGradient(listOf(track.c1.copy(alpha = 0.22f), LocalSunpopPalette.current.canvas)))
             .pointerInput(Unit) {
                 detectVerticalDragGestures(
                     onVerticalDrag = { _, dy ->
@@ -247,15 +249,15 @@ private fun DemoPlayerStage(accent: Color) {
                                 .size(96.dp)
                                 .clip(if (motion.preset == MotionPreset.VINYL_TURNTABLE) CircleShape else RoundedCornerShape(18.dp))
                                 .background(Brush.linearGradient(listOf(t.c1, t.c2)))
-                                .border(2.dp, Color.White.copy(alpha = 0.25f), if (motion.preset == MotionPreset.VINYL_TURNTABLE) CircleShape else RoundedCornerShape(18.dp)),
+                                .border(2.dp, LocalSunpopPalette.current.rimBottom, if (motion.preset == MotionPreset.VINYL_TURNTABLE) CircleShape else RoundedCornerShape(18.dp)),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = Color.White, modifier = Modifier.size(38.dp))
                         }
                     }
                 }
-                Text(track.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                Text("${track.artist} \u00B7 ${motion.preset.displayName}", color = Color(0xFF94A3B8), fontSize = 11.sp)
+                Text(track.title, color = LocalSunpopPalette.current.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Text("${track.artist} \u00B7 ${motion.preset.displayName}", color = LocalSunpopPalette.current.mutedInk, fontSize = 11.sp)
             }
         }
 
@@ -274,7 +276,7 @@ private fun DemoPlayerStage(accent: Color) {
         ) {
             Text(
                 text = if (expanded) "Swipe cover or tap controls" else "${track.title} (Mini)",
-                color = Color(0xFF94A3B8),
+                color = LocalSunpopPalette.current.mutedInk,
                 fontSize = 10.sp,
                 modifier = Modifier.clickable { expanded = !expanded }
             )
@@ -286,7 +288,7 @@ private fun DemoPlayerStage(accent: Color) {
                     },
                     modifier = Modifier.size(32.dp)
                 ) {
-                    Icon(Icons.Rounded.SkipPrevious, contentDescription = "Prev", tint = Color.White)
+                    Icon(Icons.Rounded.SkipPrevious, contentDescription = "Prev", tint = LocalSunpopPalette.current.ink)
                 }
                 Box(
                     modifier = Modifier
@@ -310,7 +312,7 @@ private fun DemoPlayerStage(accent: Color) {
                     },
                     modifier = Modifier.size(32.dp)
                 ) {
-                    Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = Color.White)
+                    Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = LocalSunpopPalette.current.ink)
                 }
             }
         }
@@ -327,7 +329,7 @@ private fun DemoCascadeAndNavStage(accent: Color) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .background(Color(0xFF0A0C12))
+            .background(LocalSunpopPalette.current.canvas)
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -336,7 +338,7 @@ private fun DemoCascadeAndNavStage(accent: Color) {
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("Staggered Cascade Preview", color = Color(0xFF94A3B8), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+            Text("Staggered Cascade Preview", color = LocalSunpopPalette.current.mutedInk, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(999.dp))
@@ -357,7 +359,7 @@ private fun DemoCascadeAndNavStage(accent: Color) {
                     .fillMaxWidth()
                     .kiloCascadeItem(index = index, triggerKey = cascadeSeed)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(Color.White.copy(alpha = 0.05f))
+                    .background(LocalSunpopPalette.current.glassFill)
                     .padding(horizontal = 10.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -368,8 +370,8 @@ private fun DemoCascadeAndNavStage(accent: Color) {
                         .clip(RoundedCornerShape(6.dp))
                         .background(Brush.linearGradient(listOf(item.c1, item.c2)))
                 )
-                Text(item.title, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                Text(item.artist, color = Color(0xFF94A3B8), fontSize = 10.sp)
+                Text(item.title, color = LocalSunpopPalette.current.ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text(item.artist, color = LocalSunpopPalette.current.mutedInk, fontSize = 10.sp)
             }
         }
 
@@ -378,7 +380,7 @@ private fun DemoCascadeAndNavStage(accent: Color) {
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(999.dp))
-                .background(Color.White.copy(alpha = 0.07f))
+                .background(LocalSunpopPalette.current.glassFill)
                 .padding(4.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
@@ -424,7 +426,7 @@ private fun FullScreenMotionPreviewDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFF07090E)) {
+        Surface(modifier = Modifier.fillMaxSize(), color = LocalSunpopPalette.current.canvas) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -440,10 +442,10 @@ private fun FullScreenMotionPreviewDialog(
                 ) {
                     Column {
                         Text("LIVE MOTION PREVIEW", color = accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
-                        Text(motion.preset.displayName, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+                        Text(motion.preset.displayName, color = LocalSunpopPalette.current.ink, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
                     }
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Close", tint = Color.White)
+                        Icon(Icons.Rounded.Close, contentDescription = "Close", tint = LocalSunpopPalette.current.ink)
                     }
                 }
 
@@ -461,11 +463,11 @@ private fun FullScreenMotionPreviewDialog(
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(999.dp))
-                                    .background(if (active) accent else Color.White.copy(alpha = 0.08f))
+                                    .background(if (active) accent else LocalSunpopPalette.current.glassFill)
                                     .clickable { onSelectBundle(bundle) }
                                     .padding(horizontal = 12.dp, vertical = 6.dp)
                             ) {
-                                Text(bundle.name, color = if (active) Color.Black else Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Text(bundle.name, color = if (active) Color.Black else LocalSunpopPalette.current.ink, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -478,14 +480,14 @@ private fun FullScreenMotionPreviewDialog(
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(999.dp))
-                                    .background(if (active) accent.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.06f))
-                                    .border(1.dp, if (active) accent else Color.White.copy(alpha = 0.14f), RoundedCornerShape(999.dp))
+                                    .background(if (active) accent.copy(alpha = 0.25f) else LocalSunpopPalette.current.glassFill)
+                                    .border(1.dp, if (active) accent else LocalSunpopPalette.current.glassFill, RoundedCornerShape(999.dp))
                                     .clickable { onSelectPreset(preset) }
                                     .padding(horizontal = 10.dp, vertical = 5.dp)
                             ) {
                                 Text(
                                     preset.displayName,
-                                    color = if (active) accent else Color.White,
+                                    color = if (active) accent else LocalSunpopPalette.current.ink,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,

@@ -4,25 +4,33 @@ package com.example.kilo.playback
 
 import android.content.Context
 import android.util.Log
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.example.kilo.playback.crossfade.CrossfadeConfig
+import com.example.kilo.playback.engine.KiloEngineLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * Native Crossfade Integration Helper.
+ * Split-Plane Lazy Deck B Integration.
  *
- * Instead of replacing the session's player, this integrates with the existing
- * PlayerHolder player by adding a standby player and using the native mixer
- * for crossfade transitions.
- *
- * The session continues to use the main PlayerHolder player. The native crossfade
- * engine runs in parallel with a standby player for the next track.
+ * - Normal playback (90%+ of listening): `standbyPlayer` (Deck B) is strictly `null`
+ *   (zero decoder CPU/RAM overhead).
+ * - Transition / Mashup mode: spins up Deck B lazily with `audioFocus = false`,
+ *   `handleAudioBecomingNoisy = false`, and `WAKE_MODE_NONE`.
+ * - On completion or cancel: tears down & destroys Deck B immediately.
  */
 @UnstableApi
 class NativeCrossfadeIntegration(
@@ -30,152 +38,139 @@ class NativeCrossfadeIntegration(
     private val mainPlayer: ExoPlayer,
     private val onCrossfadeComplete: (MediaItem) -> Unit
 ) {
+    private val TAG = "KiloEngine"
 
-    private val TAG = "NativeCrossfadeIntegration"
-
-    private var standbyPlayer: ExoPlayer? = null
+    @Volatile private var standbyPlayer: ExoPlayer? = null
     private var standbyProcessor: DeckAudioProcessor? = null
-    private var mainProcessor: DeckAudioProcessor? = null
     private var pendingNextMediaItem: MediaItem? = null
-    private var crossfadeActive = false
+    @Volatile private var crossfadeActive = false
     private var crossfadeDurationMs = 8000L
     private var automixEqEnabled = true
 
     private val initialized = java.util.concurrent.atomic.AtomicBoolean(false)
-    private val scope = CoroutineScope(Dispatchers.IO)
-    private var monitorJob: Job? = null
+    private val scope = CoroutineScope(Dispatchers.Main.immediate)
+    private var waitJob: Job? = null
 
-    init {
-        // Initialize native audio engine
-        NativeAudioEngine.initialize(context)
-    }
-
-    /** Attach to the main player by adding the DeckAudioProcessor. */
+    /** Attach lightweight reference without creating any extra ExoPlayer or opening Oboe. */
     fun attach(): Boolean {
         if (initialized.getAndSet(true)) return true
-
-        // Create processor for main player (Deck A)
-        mainProcessor = DeckAudioProcessor(DeckAudioProcessor.DECK_A) { backpressure ->
-            // Handle backpressure if needed
-        }
-
-        // Add processor to main player's audio sink
-        // Note: This requires the main player to be recreated with the processor
-        // For now, we'll use a separate standby player approach
-
-        // Create standby player (Deck B) for next track
-        createStandbyPlayer()
-
-        Log.d(TAG, "NativeCrossfadeIntegration attached")
+        // Lazy native init only (Zero-Idle: Oboe stream stays closed until playback starts)
+        NativeAudioEngine.initialize(context)
+        KiloEngineLog.deckBState("NULL", "lazy_attach_ready")
         return true
     }
 
-    private fun createStandbyPlayer() {
-        val audioAttributes = androidx.media3.common.AudioAttributes.Builder()
-            .setUsage(androidx.media3.common.C.USAGE_MEDIA)
-            .setContentType(androidx.media3.common.C.CONTENT_TYPE_MUSIC)
+    private fun ensureLazyDeckB(): ExoPlayer {
+        standbyPlayer?.let { return it }
+        val audioAttributes = AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.CONTENT_TYPE_MUSIC)
             .build()
 
-        val renderersFactory = object : androidx.media3.exoplayer.DefaultRenderersFactory(context) {
+        val renderersFactory = object : DefaultRenderersFactory(context) {
             override fun buildAudioSink(
                 context: Context,
                 enableFloatOutput: Boolean,
                 enableAudioTrackPlaybackParams: Boolean
-            ): androidx.media3.exoplayer.audio.AudioSink {
-                standbyProcessor = DeckAudioProcessor(DeckAudioProcessor.DECK_B) { backpressure ->
-                    // Handle backpressure
-                }
-                return androidx.media3.exoplayer.audio.DefaultAudioSink.Builder()
-                    .setAudioProcessors(arrayOf(standbyProcessor!!))
+            ): AudioSink {
+                val proc = DeckAudioProcessor(DeckAudioProcessor.DECK_B) {}
+                standbyProcessor = proc
+                return DefaultAudioSink.Builder(context)
+                    .setAudioProcessors(arrayOf(proc))
                     .setEnableFloatOutput(true)
+                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                     .build()
             }
         }
 
-        standbyPlayer = ExoPlayer.Builder(context)
+        val deckB = ExoPlayer.Builder(context)
             .setRenderersFactory(renderersFactory)
-            .setMediaSourceFactory(
-                androidx.media3.exoplayer.source.DefaultMediaSourceFactory(context)
+            .setLoadControl(
+                DefaultLoadControl.Builder()
+                    .setBufferDurationsMs(5_000, 15_000, 500, 1_000)
+                    .setTargetBufferBytes(-1)
+                    .setPrioritizeTimeOverSizeThresholds(true)
+                    .build()
             )
-            .setAudioAttributes(audioAttributes, false) // Standby doesn't need audio focus
+            .setMediaSourceFactory(DefaultMediaSourceFactory(context))
+            // Lazy Deck B NEVER owns audio focus, becoming noisy, or wake lock.
+            .setAudioAttributes(audioAttributes, false)
             .setHandleAudioBecomingNoisy(false)
-            .setWakeMode(androidx.media3.common.C.WAKE_MODE_NONE)
+            .setWakeMode(C.WAKE_MODE_NONE)
             .build()
 
-        standbyPlayer?.volume = 0f
-        standbyPlayer?.setHandleAudioBecomingNoisy(false)
-
-        Log.d(TAG, "Standby player created for Deck B")
+        deckB.volume = 0f
+        standbyPlayer = deckB
+        KiloEngineLog.deckBState("CREATED", "lazy_spinup")
+        return deckB
     }
 
-    /** Prepare the next track for crossfade. */
+    private fun destroyLazyDeckB(reason: String) {
+        waitJob?.cancel()
+        waitJob = null
+        val deckB = standbyPlayer
+        standbyPlayer = null
+        standbyProcessor = null
+        if (deckB != null) {
+            runCatching {
+                deckB.stop()
+                deckB.clearMediaItems()
+                deckB.release()
+            }
+            KiloEngineLog.deckBState("DESTROYED", reason)
+        }
+    }
+
+    /** Prepare the next track lazily on Deck B. */
     fun prepareNext(mediaItem: MediaItem, durationMs: Long = 8000L) {
         pendingNextMediaItem = mediaItem
-        crossfadeDurationMs = durationMs
-
-        standbyPlayer?.seekTo(0)
-        standbyPlayer?.setPlayWhenReady(false)
-        standbyPlayer?.setMediaItem(mediaItem)
-        standbyPlayer?.prepare()
-
-        // Sync playback parameters
-        mainPlayer?.let { main ->
-            standbyPlayer?.playbackParameters = main.playbackParameters
-            standbyPlayer?.skipSilenceEnabled = main.skipSilenceEnabled
-        }
-
-        Log.d(TAG, "Prepared next track: ${mediaItem.mediaId}")
+        crossfadeDurationMs = durationMs.coerceIn(0L, 12_000L)
+        val deckB = ensureLazyDeckB()
+        standbyProcessor?.setActiveInternal(true)
+        deckB.seekTo(0L)
+        deckB.playWhenReady = false
+        deckB.setMediaItem(mediaItem)
+        deckB.prepare()
+        deckB.playbackParameters = mainPlayer.playbackParameters
+        deckB.skipSilenceEnabled = mainPlayer.skipSilenceEnabled
+        KiloEngineLog.deckBState("PREPARING", "durationMs=$crossfadeDurationMs", mediaItem.mediaId)
     }
 
-    /** Start crossfade to the prepared next track. */
+    /** Start equal-power crossfade inside MixBus once Deck B has buffered frames. */
     fun startCrossfade() {
-        if (crossfadeActive || pendingNextMediaItem == null || standbyPlayer == null) return
+        val deckB = standbyPlayer ?: return
+        val pending = pendingNextMediaItem ?: return
+        if (crossfadeActive) return
 
-        val mainReady = mainPlayer?.playbackState == Player.STATE_READY
-        val standbyReady = standbyPlayer?.playbackState == Player.STATE_READY
-
-        if (!mainReady || !standbyReady) {
-            Log.w(TAG, "Crossfade aborted: mainReady=$mainReady, standbyReady=$standbyReady")
+        val mainReady = mainPlayer.playbackState == Player.STATE_READY
+        if (!mainReady) {
+            Log.w(TAG, "Crossfade skipped: primaryPlayer not ready")
             return
         }
 
-        // Start standby player (at volume 0 - native mixer handles volume)
-        standbyPlayer?.seekTo(0)
-        standbyPlayer?.playWhenReady = true
+        NativeAudioEngine.ensureStreamStarted()
+        deckB.seekTo(0L)
+        deckB.playWhenReady = true
 
-        // Start native crossfade after a brief delay to allow standby to buffer audio
-        // This prevents "fades out but doesn't fade in" when standby's buffer is empty
-        scope.launch {
-            // Wait for standby to start playing and fill some buffer
-            var waitCount = 0
-            while (waitCount < 10) { // Max ~100ms wait
-                val fillRatioB = NativeAudioEngine.getFillRatio(NativeAudioEngine.DECK_B)
-                if (fillRatioB > 0.1f) { // At least 10% buffered
-                    break
-                }
-                kotlinx.coroutines.delay(10)
-                waitCount++
+        waitJob?.cancel()
+        waitJob = scope.launch {
+            var attempts = 0
+            while (attempts < 15) {
+                if (pendingNextMediaItem == null || standbyPlayer == null) return@launch
+                if (NativeAudioEngine.getFillRatio(NativeAudioEngine.DECK_B) > 0.08f) break
+                delay(15L)
+                attempts++
             }
-
-            // Check if crossfade was cancelled while waiting
-            if (!crossfadeActive && pendingNextMediaItem == null) return@launch
-
-            // Start native crossfade
-            NativeAudioEngine.startCrossfade(crossfadeDurationMs, automixEqEnabled)
-
+            if (pendingNextMediaItem == null || standbyPlayer == null) return@launch
             crossfadeActive = true
-
-            Log.i(TAG, "Crossfade started: ${mainPlayer?.currentMediaItem?.mediaId} -> ${pendingNextMediaItem?.mediaId}")
+            NativeAudioEngine.startCrossfade(crossfadeDurationMs, automixEqEnabled)
+            KiloEngineLog.deckBState("CROSSFADING", "${mainPlayer.currentMediaItem?.mediaId}->${pending.mediaId}", pending.mediaId)
         }
     }
 
-    /** Monitor crossfade progress and complete when done. */
     fun tick(): Boolean {
         if (!crossfadeActive) return false
-
-        val isCrossfading = NativeAudioEngine.isCrossfading()
-        if (!isCrossfading) {
-            // Crossfade completed in native engine
+        if (!NativeAudioEngine.isCrossfading()) {
             completeCrossfade()
             return true
         }
@@ -184,63 +179,43 @@ class NativeCrossfadeIntegration(
 
     private fun completeCrossfade() {
         crossfadeActive = false
-
         val finishedItem = pendingNextMediaItem
         pendingNextMediaItem = null
 
-        // Swap the main player's media item to the next track
+        val wasPlaying = mainPlayer.playWhenReady
+        destroyLazyDeckB("handoff_complete")
         finishedItem?.let { item ->
-            mainPlayer?.setMediaItem(item)
-            mainPlayer?.seekTo(0)
-            mainPlayer?.prepare()
-            mainPlayer?.playWhenReady = true
             onCrossfadeComplete(item)
+            if (wasPlaying && mainPlayer.currentMediaItem?.mediaId != item.mediaId) {
+                mainPlayer.seekToNextMediaItem()
+                mainPlayer.play()
+            }
         }
-
-        // Reset standby player
-        standbyPlayer?.pause()
-        standbyPlayer?.clearMediaItems()
-
-        Log.i(TAG, "Crossfade complete, main player now playing: ${finishedItem?.mediaId}")
     }
 
-    /** Cancel any pending crossfade. */
     fun cancelCrossfade(reason: String) {
-        if (!crossfadeActive && pendingNextMediaItem == null) return
+        if (!crossfadeActive && pendingNextMediaItem == null && standbyPlayer == null) return
         crossfadeActive = false
-        NativeAudioEngine.stopDeck(NativeAudioEngine.DECK_B)
         pendingNextMediaItem = null
-        standbyPlayer?.pause()
-        standbyPlayer?.clearMediaItems()
-        Log.d(TAG, "Crossfade cancelled: $reason")
+        NativeAudioEngine.cancelCrossfade()
+        NativeAudioEngine.stopDeck(NativeAudioEngine.DECK_B)
+        destroyLazyDeckB(reason)
     }
 
-    /** Set crossfade configuration. */
     fun setCrossfadeConfig(enabled: Boolean, durationMs: Long, automixEq: Boolean) {
-        crossfadeDurationMs = durationMs
+        crossfadeDurationMs = durationMs.coerceIn(0L, 12_000L)
         automixEqEnabled = automixEq
     }
 
-    /** Release resources. */
     fun release() {
-        monitorJob?.cancel()
-        monitorJob = null
-
-        standbyPlayer?.release()
-        standbyPlayer = null
-        standbyProcessor = null
-        mainProcessor = null
-
-        NativeAudioEngine.release()
+        crossfadeActive = false
+        pendingNextMediaItem = null
+        destroyLazyDeckB("release")
         initialized.set(false)
-
-        Log.i(TAG, "NativeCrossfadeIntegration released")
     }
 
     companion object {
-        /** Check if native crossfade should be used based on settings. */
-        fun shouldUseNativeCrossfade(context: Context): Boolean {
-            return CrossfadeConfig.read(context).enabled
-        }
+        fun shouldUseNativeCrossfade(context: Context): Boolean =
+            CrossfadeConfig.read(context).enabled
     }
 }
