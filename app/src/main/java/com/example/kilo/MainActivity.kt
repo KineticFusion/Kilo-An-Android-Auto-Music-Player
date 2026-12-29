@@ -1,4 +1,4 @@
-﻿@file:androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+@file:androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 
 package com.example.kilo
 
@@ -8758,17 +8758,17 @@ private fun YouScreen(vm: MainViewModel) {
                 SettingsRowItem(Icons.Default.Tune, "Personalisation Settings", "Moods, genres, artists, languages and discovery", onClick = vm::openPersonalizationWizard)
                 HorizontalDivider(color = skin.foreground.copy(alpha = 0.06f), modifier = Modifier.padding(horizontal = 16.dp))
                 SettingsRowItem(Icons.Default.PlayArrow, "Playback Settings", "Speed, repeat, DJ mode and sleep timer", onClick = { vm.setScreen(ScreenNav.PLAYBACK_SETTINGS) })
-                HorizontalDivider(color = skin.foreground.copy(alpha = 0.06f), modifier = Modifier.padding(horizontal = 16.dp))
+                HorizontalDivider(color = LocalSunpopPalette.current.ink.copy(alpha = 0.06f), modifier = Modifier.padding(horizontal = 16.dp))
                 SettingsRowItem(Icons.Default.Equalizer, "Audio Settings", "Equalizer and sound controls", onClick = { vm.setScreen(ScreenNav.EQUALIZER) })
-                HorizontalDivider(color = skin.foreground.copy(alpha = 0.06f), modifier = Modifier.padding(horizontal = 16.dp))
+                HorizontalDivider(color = LocalSunpopPalette.current.ink.copy(alpha = 0.06f), modifier = Modifier.padding(horizontal = 16.dp))
                 SettingsRowItem(Icons.Default.DirectionsCar, "Android Auto Settings", "Layouts and driving options", onClick = { vm.setScreen(ScreenNav.ANDROID_AUTO_SETTINGS) })
-                HorizontalDivider(color = skin.foreground.copy(alpha = 0.06f), modifier = Modifier.padding(horizontal = 16.dp))
+                HorizontalDivider(color = LocalSunpopPalette.current.ink.copy(alpha = 0.06f), modifier = Modifier.padding(horizontal = 16.dp))
                 SettingsRowItem(Icons.Default.Download, "Downloads & Storage", "Manage offline music", onClick = { vm.setScreen(ScreenNav.OFFLINE) })
-                HorizontalDivider(color = skin.foreground.copy(alpha = 0.06f), modifier = Modifier.padding(horizontal = 16.dp))
+                HorizontalDivider(color = LocalSunpopPalette.current.ink.copy(alpha = 0.06f), modifier = Modifier.padding(horizontal = 16.dp))
                 SettingsRowItem(Icons.Default.Palette, "Appearance", "Themes and player styles", onClick = { vm.setScreen(ScreenNav.APPEARANCE) })
-                HorizontalDivider(color = skin.foreground.copy(alpha = 0.06f), modifier = Modifier.padding(horizontal = 16.dp))
+                HorizontalDivider(color = LocalSunpopPalette.current.ink.copy(alpha = 0.06f), modifier = Modifier.padding(horizontal = 16.dp))
                 SettingsRowItem(Icons.Default.Link, "Sources", "Optional lossless source bridge", onClick = { vm.setScreen(ScreenNav.SOURCES) })
-                HorizontalDivider(color = skin.foreground.copy(alpha = 0.06f), modifier = Modifier.padding(horizontal = 16.dp))
+                HorizontalDivider(color = LocalSunpopPalette.current.ink.copy(alpha = 0.06f), modifier = Modifier.padding(horizontal = 16.dp))
                 SettingsRowItem(Icons.Default.Info, "About & Updates", "Version details and in-app updates", onClick = { vm.setScreen(ScreenNav.ABOUT_UPDATES) })
             }
         }
@@ -8811,13 +8811,13 @@ private fun SourcesScreen(vm: MainViewModel) {
         ) {
             // Spotify Section
             item {
-                Text("SPOTIFY", color = skin.mutedForeground, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.padding(start = 6.dp, bottom = 2.dp))
+                Text("SPOTIFY", color = LocalSunpopPalette.current.mutedInk, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.padding(start = 6.dp, bottom = 2.dp))
                 SettingsGroupCard {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text("Spotify", color = skin.foreground, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                                Text("Access your Spotify library, playlists, and liked songs. Audio plays via hybrid YouTube Music streams.", color = skin.mutedForeground, fontSize = 12.sp, lineHeight = 17.sp)
+                                Text("Spotify", color = LocalSunpopPalette.current.ink, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                                Text("Access your Spotify library, playlists, and liked songs. Audio plays via hybrid YouTube Music streams.", color = LocalSunpopPalette.current.mutedInk, fontSize = 12.sp, lineHeight = 17.sp)
                             }
                             Switch(
                                 checked = state.spotifyEnabled,
@@ -8829,13 +8829,13 @@ private fun SourcesScreen(vm: MainViewModel) {
                             )
                         }
                         if (state.spotifyEnabled) {
-                            HorizontalDivider(color = skin.foreground.copy(alpha = 0.1f), modifier = Modifier.padding(vertical = 4.dp))
+                            HorizontalDivider(color = LocalSunpopPalette.current.ink.copy(alpha = 0.1f), modifier = Modifier.padding(vertical = 4.dp))
                             if (state.spotifyLoggedIn) {
                                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                                         Column {
                                             Text("Connected", color = Color(0xFF1DB954), fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                                            Text(state.spotifyStatus, color = skin.mutedForeground, fontSize = 11.sp)
+                                            Text(state.spotifyStatus, color = LocalSunpopPalette.current.mutedInk, fontSize = 11.sp)
                                         }
                                     }
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -8843,7 +8843,7 @@ private fun SourcesScreen(vm: MainViewModel) {
                                             Text("Sign out", color = Color(0xFF1DB954), fontWeight = FontWeight.Bold)
                                         }
                                         TextButton(onClick = { vm.setSpotifyEnabled(false) }) {
-                                            Text("Disable source", color = skin.mutedForeground)
+                                            Text("Disable source", color = LocalSunpopPalette.current.mutedInk)
                                         }
                                     }
                                     // Open Spotify WebView button
@@ -8886,10 +8886,10 @@ private fun SourcesScreen(vm: MainViewModel) {
                                 ) {
                                     Text("Sign in to Spotify", color = Color.Black, fontWeight = FontWeight.Bold)
                                 }
-                                Text("Opens Spotify Web login. After signing in, your catalog will be available for hybrid playback.", color = skin.mutedForeground, fontSize = 11.sp, lineHeight = 15.sp)
+                                Text("Opens Spotify Web login. After signing in, your catalog will be available for hybrid playback.", color = LocalSunpopPalette.current.mutedInk, fontSize = 11.sp, lineHeight = 15.sp)
                             }
                         } else {
-                            Text("Enable Spotify to access your library and use hybrid playback (Spotify metadata + YouTube Music audio).", color = skin.mutedForeground, fontSize = 11.sp, lineHeight = 15.sp)
+                            Text("Enable Spotify to access your library and use hybrid playback (Spotify metadata + YouTube Music audio).", color = LocalSunpopPalette.current.mutedInk, fontSize = 11.sp, lineHeight = 15.sp)
                         }
 
                         if (state.spotifySyncProgress.isSyncing) {
@@ -8929,8 +8929,8 @@ private fun SourcesScreen(vm: MainViewModel) {
                             }
                         }
 
-                        HorizontalDivider(color = skin.foreground.copy(alpha = 0.08f), modifier = Modifier.padding(vertical = 4.dp))
-                        Text("OFFLINE IMPORT (NO LOGIN REQUIRED)", color = skin.mutedForeground, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                        HorizontalDivider(color = LocalSunpopPalette.current.ink.copy(alpha = 0.08f), modifier = Modifier.padding(vertical = 4.dp))
+                        Text("OFFLINE IMPORT (NO LOGIN REQUIRED)", color = LocalSunpopPalette.current.mutedInk, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                         OutlinedButton(
                             onClick = { zipImportPicker.launch(arrayOf("application/zip", "application/x-zip-compressed")) },
                             enabled = !state.spotifySyncProgress.isSyncing,
@@ -8944,7 +8944,7 @@ private fun SourcesScreen(vm: MainViewModel) {
                         }
                         Text(
                             "Parses YourLibrary.json, Playlist*.json, Follow.json, and StreamingHistory*.json offline to import your library and personalize Daily Mixes.",
-                            color = skin.mutedForeground,
+                            color = LocalSunpopPalette.current.mutedInk,
                             fontSize = 11.sp,
                             lineHeight = 15.sp
                         )
@@ -8954,11 +8954,11 @@ private fun SourcesScreen(vm: MainViewModel) {
 
             // Mode 3: Custom Spotify Developer App (OAuth)
             item {
-                Text("CUSTOM SPOTIFY DEVELOPER APP (OAUTH)", color = skin.mutedForeground, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.padding(start = 6.dp, bottom = 2.dp))
+                Text("CUSTOM SPOTIFY DEVELOPER APP (OAUTH)", color = LocalSunpopPalette.current.mutedInk, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.padding(start = 6.dp, bottom = 2.dp))
                 SettingsGroupCard {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Bring Your Own Key (PKCE OAuth)", color = skin.foreground, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                        Text("Connect with your own Spotify Developer Client ID (redirect URI: kilo://spotify-callback) to import Top Tracks, Top Artists, Recently Played, and Playlists.", color = skin.mutedForeground, fontSize = 11.sp, lineHeight = 16.sp)
+                        Text("Bring Your Own Key (PKCE OAuth)", color = LocalSunpopPalette.current.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        Text("Connect with your own Spotify Developer Client ID (redirect URI: kilo://spotify-callback) to import Top Tracks, Top Artists, Recently Played, and Playlists.", color = LocalSunpopPalette.current.mutedInk, fontSize = 11.sp, lineHeight = 16.sp)
                         OutlinedTextField(
                             value = customClientIdInput,
                             onValueChange = { customClientIdInput = it.trim() },
@@ -8994,11 +8994,11 @@ private fun SourcesScreen(vm: MainViewModel) {
 
             // Source Mode Selector
             item {
-                Text("SOURCE MODE", color = skin.mutedForeground, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.padding(start = 6.dp, bottom = 2.dp))
+                Text("SOURCE MODE", color = LocalSunpopPalette.current.mutedInk, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.padding(start = 6.dp, bottom = 2.dp))
                 SettingsGroupCard {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                        Text("Music Source Mode", color = skin.foreground, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                        Text("Choose which music sources KILO should use for browsing and playback.", color = skin.mutedForeground, fontSize = 12.sp, lineHeight = 17.sp)
+                        Text("Music Source Mode", color = LocalSunpopPalette.current.ink, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                        Text("Choose which music sources KILO should use for browsing and playback.", color = LocalSunpopPalette.current.mutedInk, fontSize = 12.sp, lineHeight = 17.sp)
 
                         // Spotify Only
                         SourceModeCard(
@@ -9036,13 +9036,13 @@ private fun SourcesScreen(vm: MainViewModel) {
 
             // Lossless Source Section
             item {
-                Text("LOSSLESS SOURCE", color = skin.mutedForeground, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.padding(start = 6.dp, bottom = 2.dp))
+                Text("LOSSLESS SOURCE", color = LocalSunpopPalette.current.mutedInk, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.padding(start = 6.dp, bottom = 2.dp))
                 SettingsGroupCard {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                        Text("Connect a source bridge", color = skin.foreground, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                        Text("Connect a source bridge", color = LocalSunpopPalette.current.ink, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                         Text(
                             "Choose the provider label, then enter a KILO-compatible HTTPS manifest URL and credentials supplied by a source you’re authorized to use. This does not connect directly to Qobuz, Tidal, or Deezer by itself.",
-                            color = skin.mutedForeground, fontSize = 12.sp, lineHeight = 17.sp
+                            color = LocalSunpopPalette.current.mutedInk, fontSize = 12.sp, lineHeight = 17.sp
                         )
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                             items(listOf("Qobuz", "Tidal", "Deezer", "Custom")) { name ->
@@ -9052,8 +9052,8 @@ private fun SourcesScreen(vm: MainViewModel) {
                                     label = { Text(name) },
                                     colors = FilterChipDefaults.filterChipColors(
                                         selectedContainerColor = accent.copy(alpha = 0.25f),
-                                        selectedLabelColor = skin.foreground,
-                                        labelColor = skin.mutedForeground
+                                        selectedLabelColor = LocalSunpopPalette.current.ink,
+                                        labelColor = LocalSunpopPalette.current.mutedInk
                                     )
                                 )
                             }
@@ -9066,9 +9066,9 @@ private fun SourcesScreen(vm: MainViewModel) {
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                             colors = OutlinedTextFieldDefaults.colors(
-                                focusedTextColor = skin.foreground, unfocusedTextColor = skin.foreground,
-                                focusedBorderColor = accent, unfocusedBorderColor = skin.mutedForeground.copy(alpha = 0.35f),
-                                focusedLabelColor = accent, unfocusedLabelColor = skin.mutedForeground
+                                focusedTextColor = LocalSunpopPalette.current.ink, unfocusedTextColor = LocalSunpopPalette.current.ink,
+                                focusedBorderColor = accent, unfocusedBorderColor = LocalSunpopPalette.current.mutedInk.copy(alpha = 0.35f),
+                                focusedLabelColor = accent, unfocusedLabelColor = LocalSunpopPalette.current.mutedInk
                             )
                         )
                         OutlinedTextField(
@@ -9079,9 +9079,9 @@ private fun SourcesScreen(vm: MainViewModel) {
                             visualTransformation = PasswordVisualTransformation(),
                             modifier = Modifier.fillMaxWidth(),
                             colors = OutlinedTextFieldDefaults.colors(
-                                focusedTextColor = skin.foreground, unfocusedTextColor = skin.foreground,
-                                focusedBorderColor = accent, unfocusedBorderColor = skin.mutedForeground.copy(alpha = 0.35f),
-                                focusedLabelColor = accent, unfocusedLabelColor = skin.mutedForeground
+                                focusedTextColor = LocalSunpopPalette.current.ink, unfocusedTextColor = LocalSunpopPalette.current.ink,
+                                focusedBorderColor = accent, unfocusedBorderColor = LocalSunpopPalette.current.mutedInk.copy(alpha = 0.35f),
+                                focusedLabelColor = accent, unfocusedLabelColor = LocalSunpopPalette.current.mutedInk
                             )
                         )
                         Text(state.losslessSourceStatus, color = accent, fontSize = 12.sp)
@@ -9093,7 +9093,7 @@ private fun SourcesScreen(vm: MainViewModel) {
                             ) { Text("Test & save", color = if (skin.isLight) Color.White else Color.Black) }
                             if (state.losslessSourceEnabled) TextButton(onClick = vm::disableLosslessSource) { Text("Disconnect", color = accent) }
                         }
-                        Text("KILO checks that the bridge offers search and stream endpoints, validates matching track metadata, and falls back to YouTube Music when no lossless match is available.", color = skin.mutedForeground, fontSize = 11.sp, lineHeight = 15.sp)
+                        Text("KILO checks that the bridge offers search and stream endpoints, validates matching track metadata, and falls back to YouTube Music when no lossless match is available.", color = LocalSunpopPalette.current.mutedInk, fontSize = 11.sp, lineHeight = 15.sp)
                     }
                 }
             }
@@ -9180,9 +9180,9 @@ private fun SpotifyWebViewScreen(vm: MainViewModel) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = { vm.setScreen(ScreenNav.HOME) }) {
-                    Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = skin.foreground, modifier = Modifier.size(24.dp))
+                    Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = LocalSunpopPalette.current.ink, modifier = Modifier.size(24.dp))
                 }
-                Text("Spotify", color = skin.foreground, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text("Spotify", color = LocalSunpopPalette.current.ink, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 Box(modifier = Modifier.weight(1f))
                 // Playback controls when playing
                 if (syncedState?.isPlaying == true) {
@@ -9253,7 +9253,7 @@ private fun SpotifyAlbumDetailScreen(vm: MainViewModel) {
         // Fallback if no album selected
         Box(modifier = Modifier.fillMaxSize().navigationBarsPadding().statusBarsPadding(),
             contentAlignment = Alignment.Center) {
-            Text("No album selected", color = skin.foreground.copy(alpha = 0.62f), fontSize = 16.sp)
+            Text("No album selected", color = LocalSunpopPalette.current.ink.copy(alpha = 0.62f), fontSize = 16.sp)
         }
         return
     }
@@ -9291,9 +9291,9 @@ private fun SpotifyAlbumDetailScreen(vm: MainViewModel) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = { vm.handleSystemBack() }) {
-                    Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = skin.foreground, modifier = Modifier.size(24.dp))
+                    Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = LocalSunpopPalette.current.ink, modifier = Modifier.size(24.dp))
                 }
-                Text(album.name, color = skin.foreground, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(album.name, color = LocalSunpopPalette.current.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Box(modifier = Modifier.weight(1f))
             }
         }
@@ -9322,9 +9322,9 @@ private fun SpotifyAlbumDetailScreen(vm: MainViewModel) {
 
                 // Album info
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(album.name, color = skin.foreground, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(album.artist, color = skin.foreground.copy(alpha = 0.8f), fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("${album.totalTracks} songs \u00B7 ${album.releaseDate.take(4)}", color = skin.mutedForeground, fontSize = 13.sp)
+                    Text(album.name, color = LocalSunpopPalette.current.ink, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(album.artist, color = LocalSunpopPalette.current.ink.copy(alpha = 0.8f), fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("${album.totalTracks} songs \u00B7 ${album.releaseDate.take(4)}", color = LocalSunpopPalette.current.mutedInk, fontSize = 13.sp)
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = {
@@ -9344,8 +9344,8 @@ private fun SpotifyAlbumDetailScreen(vm: MainViewModel) {
                             vm.addToQueue(albumTracks.map { it.toSongItemClean().copy(album = album.name) })
                         }, colors = ButtonDefaults.buttonColors(containerColor = primaryPanelColor(skin)), enabled = albumTracks.isNotEmpty()) {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Icon(Icons.Default.QueueMusic, contentDescription = null, tint = skin.foreground)
-                                Text("Add to queue", color = skin.foreground, fontWeight = FontWeight.SemiBold)
+                                Icon(Icons.Default.QueueMusic, contentDescription = null, tint = LocalSunpopPalette.current.ink)
+                                Text("Add to queue", color = LocalSunpopPalette.current.ink, fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
@@ -9361,7 +9361,7 @@ private fun SpotifyAlbumDetailScreen(vm: MainViewModel) {
                 ) {
                     CircularProgressIndicator(color = accent, modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
                     Spacer(Modifier.width(12.dp))
-                    Text("Loading tracks...", color = skin.mutedForeground, fontSize = 14.sp)
+                    Text("Loading tracks...", color = LocalSunpopPalette.current.mutedInk, fontSize = 14.sp)
                 }
             } else if (albumTracks.isNotEmpty()) {
                 KiloSection("TRACKS", accent = accent)
@@ -9384,7 +9384,7 @@ private fun SpotifyAlbumDetailScreen(vm: MainViewModel) {
                     }
                 }
             } else {
-                Text("No tracks found", color = skin.mutedForeground, fontSize = 14.sp, modifier = Modifier.fillMaxWidth().padding(vertical = 20.dp))
+                Text("No tracks found", color = LocalSunpopPalette.current.mutedInk, fontSize = 14.sp, modifier = Modifier.fillMaxWidth().padding(vertical = 20.dp))
             }
         }
     }
@@ -9404,7 +9404,7 @@ private fun SpotifyPlaylistDetailScreen(vm: MainViewModel) {
         // Fallback if no playlist selected
         Box(modifier = Modifier.fillMaxSize().navigationBarsPadding().statusBarsPadding(),
             contentAlignment = Alignment.Center) {
-            Text("No playlist selected", color = skin.foreground.copy(alpha = 0.62f), fontSize = 16.sp)
+            Text("No playlist selected", color = LocalSunpopPalette.current.ink.copy(alpha = 0.62f), fontSize = 16.sp)
         }
         return
     }
@@ -9477,9 +9477,9 @@ private fun SpotifyPlaylistDetailScreen(vm: MainViewModel) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = { vm.handleSystemBack() }) {
-                    Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = skin.foreground, modifier = Modifier.size(24.dp))
+                    Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = LocalSunpopPalette.current.ink, modifier = Modifier.size(24.dp))
                 }
-                Text(playlist.name, color = skin.foreground, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(playlist.name, color = LocalSunpopPalette.current.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Box(modifier = Modifier.weight(1f))
             }
         }
@@ -9513,9 +9513,9 @@ private fun SpotifyPlaylistDetailScreen(vm: MainViewModel) {
 
                 // Playlist info
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(playlist.name, color = skin.foreground, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text("By $playlistOwner", color = skin.foreground.copy(alpha = 0.8f), fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("${if (playlistTracks.isNotEmpty()) playlistTracks.size else playlist.trackCount} songs", color = skin.mutedForeground, fontSize = 13.sp)
+                    Text(playlist.name, color = LocalSunpopPalette.current.ink, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text("By $playlistOwner", color = LocalSunpopPalette.current.ink.copy(alpha = 0.8f), fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("${if (playlistTracks.isNotEmpty()) playlistTracks.size else playlist.trackCount} songs", color = LocalSunpopPalette.current.mutedInk, fontSize = 13.sp)
 
                     @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
                     androidx.compose.foundation.layout.FlowRow(
@@ -9539,8 +9539,8 @@ private fun SpotifyPlaylistDetailScreen(vm: MainViewModel) {
                             vm.addToQueue(playlistTracks.map { it.toSongItemClean() })
                         }, colors = ButtonDefaults.buttonColors(containerColor = primaryPanelColor(skin)), enabled = playlistTracks.isNotEmpty()) {
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.QueueMusic, contentDescription = null, tint = skin.foreground)
-                                Text("Queue", color = skin.foreground, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                Icon(Icons.Default.QueueMusic, contentDescription = null, tint = LocalSunpopPalette.current.ink)
+                                Text("Queue", color = LocalSunpopPalette.current.ink, fontWeight = FontWeight.SemiBold, maxLines = 1)
                             }
                         }
                         FilledTonalButton(
@@ -9554,7 +9554,7 @@ private fun SpotifyPlaylistDetailScreen(vm: MainViewModel) {
                         ) {
                             Icon(Icons.Default.GraphicEq, contentDescription = null, tint = accent)
                             Spacer(Modifier.width(6.dp))
-                            Text("Preload FLAC", color = skin.foreground, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            Text("Preload FLAC", color = LocalSunpopPalette.current.ink, fontWeight = FontWeight.SemiBold, maxLines = 1)
                         }
                     }
                 }
@@ -9569,7 +9569,7 @@ private fun SpotifyPlaylistDetailScreen(vm: MainViewModel) {
                 ) {
                     CircularProgressIndicator(color = accent, modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
                     Spacer(Modifier.width(12.dp))
-                    Text("Loading tracks...", color = skin.mutedForeground, fontSize = 14.sp)
+                    Text("Loading tracks...", color = LocalSunpopPalette.current.mutedInk, fontSize = 14.sp)
                 }
             } else if (playlistTracks.isNotEmpty()) {
                 KiloSection("TRACKS", accent = accent)
@@ -9592,7 +9592,7 @@ private fun SpotifyPlaylistDetailScreen(vm: MainViewModel) {
                     }
                 }
             } else {
-                Text("No tracks found", color = skin.mutedForeground, fontSize = 14.sp, modifier = Modifier.fillMaxWidth().padding(vertical = 20.dp))
+                Text("No tracks found", color = LocalSunpopPalette.current.mutedInk, fontSize = 14.sp, modifier = Modifier.fillMaxWidth().padding(vertical = 20.dp))
             }
         }
     }
@@ -9602,7 +9602,7 @@ private fun SpotifyPlaylistDetailScreen(vm: MainViewModel) {
 private fun PlaybackSettingsScreen(vm: MainViewModel) {
     val state by vm.state.collectAsState()
     val context = LocalContext.current
-    val accent = state.activeSkin.highlight
+    val accent = LocalSunpopPalette.current.ctaFill
     var showDjGuide by remember { mutableStateOf(false) }
     var selectedSpeed by remember(state.playbackSpeed) { mutableFloatStateOf(state.playbackSpeed) }
     var smartCrossfade by remember { mutableStateOf(CrossfadeSettings.smartEnabled(context)) }
@@ -9630,7 +9630,7 @@ private fun PlaybackSettingsScreen(vm: MainViewModel) {
         }
     }
     val timerRemainingMs = state.sleepTimerEndsAtMs?.let { (it - timerNowMs).coerceAtLeast(0L) }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 12.dp)) {
+    Column(Modifier.fillMaxSize().background(Brush.verticalGradient(LocalSunpopPalette.current.spec.canvasStops)).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 12.dp)) {
         Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { vm.handleSystemBack() }) {
                 Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = LocalSunpopPalette.current.ink)
@@ -10073,8 +10073,8 @@ private fun KiloStepGuideDialog(
 @Composable
 private fun AboutUpdatesScreen(vm: MainViewModel) {
     val state by vm.state.collectAsState()
-    val accent = state.activeSkin.highlight
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 12.dp)) {
+    val accent = LocalSunpopPalette.current.ctaFill
+    Column(Modifier.fillMaxSize().background(Brush.verticalGradient(LocalSunpopPalette.current.spec.canvasStops)).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 12.dp)) {
         Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { vm.handleSystemBack() }) {
                 Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = LocalSunpopPalette.current.ink)
@@ -10285,8 +10285,8 @@ private fun KiloBrowseScreen(vm: MainViewModel) {
     ) {
         item {
             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
-                Text("Explore", color = skin.foreground, fontSize = 29.sp, fontWeight = FontWeight.ExtraBold)
-                Text("Search, live radio stations, moods & genres", color = skin.foreground.copy(alpha = 0.63f), fontSize = 13.sp, modifier = Modifier.padding(top = 3.dp))
+                Text("Explore", color = LocalSunpopPalette.current.ink, fontSize = 29.sp, fontWeight = FontWeight.ExtraBold)
+                Text("Search, live radio stations, moods & genres", color = LocalSunpopPalette.current.ink.copy(alpha = 0.63f), fontSize = 13.sp, modifier = Modifier.padding(top = 3.dp))
             }
         }
         item(key = "explore_search_bar") {
@@ -10386,8 +10386,8 @@ private fun KiloBrowseScreen(vm: MainViewModel) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("Radio Stations", color = skin.foreground, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
-                    Text("Live & AI stations, plus your custom streams", color = skin.foreground.copy(alpha = 0.62f), fontSize = 12.sp)
+                    Text("Radio Stations", color = LocalSunpopPalette.current.ink, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("Live & AI stations, plus your custom streams", color = LocalSunpopPalette.current.ink.copy(alpha = 0.62f), fontSize = 12.sp)
                 }
                 TextButton(onClick = { vm.setScreen(ScreenNav.RADIO) }) {
                     Text("See All", color = accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
@@ -10415,8 +10415,8 @@ private fun KiloBrowseScreen(vm: MainViewModel) {
                             Text("LIVE \u00B7 AI", color = accent, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp)
                         }
                         Column {
-                            Text("All Radio Stations", color = skin.foreground, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("Browse global & custom stations", color = skin.foreground.copy(alpha = 0.68f), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("All Radio Stations", color = LocalSunpopPalette.current.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("Browse global & custom stations", color = LocalSunpopPalette.current.ink.copy(alpha = 0.68f), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -10428,7 +10428,7 @@ private fun KiloBrowseScreen(vm: MainViewModel) {
                             .height(116.dp)
                             .clip(cardShape)
                             .background(primaryPanelColor(skin).copy(alpha = 0.85f))
-                            .border(1.dp, skin.foreground.copy(alpha = 0.12f), cardShape)
+                            .border(1.dp, LocalSunpopPalette.current.ink.copy(alpha = 0.12f), cardShape)
                             .clickable { vm.startPlaylistRadio() }
                             .padding(12.dp),
                         verticalArrangement = Arrangement.SpaceBetween
@@ -10438,8 +10438,8 @@ private fun KiloBrowseScreen(vm: MainViewModel) {
                             Text("AI RADIO", color = accent, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp)
                         }
                         Column {
-                            Text("Personal AI Radio", color = skin.foreground, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("Infinite mix from your taste", color = skin.foreground.copy(alpha = 0.68f), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("Personal AI Radio", color = LocalSunpopPalette.current.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("Infinite mix from your taste", color = LocalSunpopPalette.current.ink.copy(alpha = 0.68f), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -10452,7 +10452,7 @@ private fun KiloBrowseScreen(vm: MainViewModel) {
                             .height(116.dp)
                             .clip(cardShape)
                             .background(primaryPanelColor(skin).copy(alpha = 0.85f))
-                            .border(1.dp, skin.foreground.copy(alpha = 0.12f), cardShape)
+                            .border(1.dp, LocalSunpopPalette.current.ink.copy(alpha = 0.12f), cardShape)
                             .clickable { vm.playRadioStation(station) }
                             .padding(12.dp),
                         verticalArrangement = Arrangement.SpaceBetween
@@ -10481,8 +10481,8 @@ private fun KiloBrowseScreen(vm: MainViewModel) {
                             )
                         }
                         Column {
-                            Text(station.name, color = skin.foreground, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(subtitle, color = skin.foreground.copy(alpha = 0.64f), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(station.name, color = LocalSunpopPalette.current.ink, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(subtitle, color = LocalSunpopPalette.current.ink.copy(alpha = 0.64f), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -10557,7 +10557,7 @@ private fun KiloBrowseScreen(vm: MainViewModel) {
             if (state.savedPlaylists.isEmpty() && state.youtubeMusicPlaylists.isEmpty()) {
                 Text(
                     if (state.isLoadingYoutubeMusicPlaylists) "Loading your playlists..." else "Your saved playlists will appear here.",
-                    color = skin.foreground.copy(alpha = 0.58f), fontSize = 12.sp,
+                    color = LocalSunpopPalette.current.ink.copy(alpha = 0.58f), fontSize = 12.sp,
                     modifier = Modifier.padding(horizontal = browseGutter, vertical = 8.dp)
                 )
             } else {
@@ -10628,11 +10628,11 @@ private fun KiloBrowseScreen(vm: MainViewModel) {
                 else Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF0A8297), Color(0xFF322463), Color(0xFF131722)))))
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.03f), Color.Black.copy(alpha = 0.84f)))))
                 Column(Modifier.align(Alignment.BottomStart).padding(18.dp)) {
-                    Text("KILO DISCOVERY", color = skin.foreground.copy(alpha = 0.78f), fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.3.sp)
-                    Text("Find your next favourite", color = skin.foreground, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(top = 4.dp))
-                    Text("New sounds shaped around your taste", color = skin.foreground.copy(alpha = 0.8f), fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
+                    Text("KILO DISCOVERY", color = LocalSunpopPalette.current.ink.copy(alpha = 0.78f), fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.3.sp)
+                    Text("Find your next favourite", color = LocalSunpopPalette.current.ink, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(top = 4.dp))
+                    Text("New sounds shaped around your taste", color = LocalSunpopPalette.current.ink.copy(alpha = 0.8f), fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
                 }
-                Icon(Icons.Default.ArrowForward, contentDescription = "Explore discovery", tint = skin.foreground, modifier = Modifier.align(Alignment.BottomEnd).padding(18.dp))
+                Icon(Icons.Default.ArrowForward, contentDescription = "Explore discovery", tint = LocalSunpopPalette.current.ink, modifier = Modifier.align(Alignment.BottomEnd).padding(18.dp))
             }
         }
         if (browseSongPicks.isNotEmpty()) {
@@ -10659,7 +10659,7 @@ private fun KiloBrowseScreen(vm: MainViewModel) {
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     CircularProgressIndicator(color = accent, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                    Text("Loading picks for you...", color = skin.foreground.copy(alpha = 0.7f), fontSize = 13.sp)
+                    Text("Loading picks for you...", color = LocalSunpopPalette.current.ink.copy(alpha = 0.7f), fontSize = 13.sp)
                 }
             }
         }
@@ -10730,7 +10730,7 @@ private fun KiloBrowseScreen(vm: MainViewModel) {
                 )
                 else -> Text(
                     "YouTube Music curated playlists are unavailable right now.",
-                    color = skin.foreground.copy(alpha = 0.58f),
+                    color = LocalSunpopPalette.current.ink.copy(alpha = 0.58f),
                     fontSize = 12.sp,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
                 )
@@ -11702,8 +11702,8 @@ fun EqualizerScreen(vm: MainViewModel) {
     val state by vm.state.collectAsState()
     val soundEngine by AudioEngine.state.collectAsState()
     val eq = state.equalizerSnapshot
-    val accent = state.activeSkin.highlight
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 12.dp)) {
+    val accent = LocalSunpopPalette.current.ctaFill
+    Column(Modifier.fillMaxSize().background(Brush.verticalGradient(LocalSunpopPalette.current.spec.canvasStops)).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 12.dp)) {
         Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { vm.handleSystemBack() }) {
                 Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = LocalSunpopPalette.current.ink)
@@ -12096,10 +12096,10 @@ private fun HomeLayoutScreen(vm: MainViewModel) {
 fun AppearanceScreen(vm: MainViewModel) {
     val state by vm.state.collectAsState()
     val skin = state.activeSkin
-    val accent = skin.highlight
+    val accent = LocalSunpopPalette.current.ctaFill
     val activePlayerStyle = PLAYER_STYLE_PRESETS.firstOrNull { it.id == state.selectedPlayerStyleId }?.name ?: "Default player style"
     val p = LocalSunpopPalette.current
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 12.dp)) {
+    Column(Modifier.fillMaxSize().background(Brush.verticalGradient(p.spec.canvasStops)).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 12.dp)) {
         Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { vm.handleSystemBack() }) {
                 Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = p.ink)
@@ -12155,7 +12155,7 @@ fun AppearanceScreen(vm: MainViewModel) {
                 trailingValue = HOME_LAYOUT_PRESETS.firstOrNull { it.id == state.homeLayoutId }?.title ?: "Balanced",
                 onClick = { vm.setScreen(ScreenNav.HOME_LAYOUT) }
             )
-            HorizontalDivider(color = skin.foreground.copy(alpha = 0.08f), modifier = Modifier.padding(horizontal = 16.dp))
+            HorizontalDivider(color = LocalSunpopPalette.current.ink.copy(alpha = 0.08f), modifier = Modifier.padding(horizontal = 16.dp))
             val activeSunpop = com.example.kilo.ui.sunpop.LocalSunpopPalette.current
             SettingsRowItem(
                 icon = Icons.Default.Palette,
@@ -12164,7 +12164,7 @@ fun AppearanceScreen(vm: MainViewModel) {
                 trailingValue = "Gallery",
                 onClick = { vm.setScreen(ScreenNav.APP_APPEARANCE) }
             )
-            HorizontalDivider(color = skin.foreground.copy(alpha = 0.08f), modifier = Modifier.padding(horizontal = 16.dp))
+            HorizontalDivider(color = LocalSunpopPalette.current.ink.copy(alpha = 0.08f), modifier = Modifier.padding(horizontal = 16.dp))
             val playerStyleCfg by com.example.kilo.ui.sunpop.PlayerStyleManager.recipe.collectAsState()
             SettingsRowItem(
                 icon = Icons.Default.Equalizer,
@@ -12177,7 +12177,7 @@ fun AppearanceScreen(vm: MainViewModel) {
                 trailingValue = "Customize",
                 onClick = { vm.setScreen(ScreenNav.PLAYER_STYLES) }
             )
-            HorizontalDivider(color = skin.foreground.copy(alpha = 0.08f), modifier = Modifier.padding(horizontal = 16.dp))
+            HorizontalDivider(color = LocalSunpopPalette.current.ink.copy(alpha = 0.08f), modifier = Modifier.padding(horizontal = 16.dp))
             SettingsRowItem(
                 icon = Icons.Default.AutoAwesome,
                 title = "Motion & Animations",
@@ -12429,16 +12429,16 @@ private fun LegacyUnusedAppAppearancePreviewStub(vm: MainViewModel) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 12.dp)) {
         Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { vm.handleSystemBack() }) {
-                Icon(Icons.Default.ArrowBack, contentDescription = "Back to appearance", tint = skin.foreground)
+                Icon(Icons.Default.ArrowBack, contentDescription = "Back to appearance", tint = LocalSunpopPalette.current.ink)
             }
             Column(Modifier.weight(1f)) {
                 Text("KILO DESIGN STUDIO", color = accent, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.6.sp)
-                Text("Themes", color = skin.foreground, fontSize = 27.sp, fontWeight = FontWeight.ExtraBold)
+                Text("Themes", color = LocalSunpopPalette.current.ink, fontSize = 27.sp, fontWeight = FontWeight.ExtraBold)
             }
         }
         Text(
             "Choose a complete look for Home, Browse, Library, navigation and the player.",
-            color = skin.mutedForeground, fontSize = 13.sp, lineHeight = 19.sp,
+            color = LocalSunpopPalette.current.mutedInk, fontSize = 13.sp, lineHeight = 19.sp,
             modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp)
         )
         SettingsSectionHeader("LIVE APPEARANCE PREVIEW")
@@ -12447,14 +12447,14 @@ private fun LegacyUnusedAppAppearancePreviewStub(vm: MainViewModel) {
                 .fillMaxWidth()
                 .clip(primaryCardShape(skin))
                 
-                .border(1.dp, skin.foreground.copy(alpha = 0.12f), primaryCardShape(skin))
+                .border(1.dp, LocalSunpopPalette.current.ink.copy(alpha = 0.12f), primaryCardShape(skin))
                 .padding(14.dp)
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                     Column {
                         Text("PRISM \u00D7 BITCHORD", color = accent, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.2.sp)
-                        Text(skin.title, color = skin.foreground, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+                        Text(skin.title, color = LocalSunpopPalette.current.ink, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
                     }
                     Box(
                         modifier = Modifier
@@ -12471,7 +12471,7 @@ private fun LegacyUnusedAppAppearancePreviewStub(vm: MainViewModel) {
                         .fillMaxWidth()
                         .clip(primaryCardShape(skin))
                         .background(primaryPanelColor(skin))
-                        .border(1.dp, skin.foreground.copy(alpha = 0.08f), primaryCardShape(skin))
+                        .border(1.dp, LocalSunpopPalette.current.ink.copy(alpha = 0.08f), primaryCardShape(skin))
                         .padding(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -12480,11 +12480,11 @@ private fun LegacyUnusedAppAppearancePreviewStub(vm: MainViewModel) {
                         modifier = Modifier
                             .size(36.dp)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(Brush.linearGradient(listOf(accent, skin.canvasTop)))
+                            .background(Brush.linearGradient(listOf(accent, LocalSunpopPalette.current.canvas)))
                     )
                     Column(Modifier.weight(1f)) {
-                        Text("Midnight City \u00B7 FLAC 24-bit", color = skin.foreground, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("4-level elevation \u00B7 Specular glass", color = skin.mutedForeground, fontSize = 10.sp, maxLines = 1)
+                        Text("Midnight City \u00B7 FLAC 24-bit", color = LocalSunpopPalette.current.ink, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("4-level elevation \u00B7 Specular glass", color = LocalSunpopPalette.current.mutedInk, fontSize = 10.sp, maxLines = 1)
                     }
                     Box(
                         modifier = Modifier
@@ -12504,12 +12504,12 @@ private fun LegacyUnusedAppAppearancePreviewStub(vm: MainViewModel) {
                 .fillMaxWidth()
                 .clip(primaryCardShape(skin))
                 .background(primaryPanelColor(skin))
-                .border(1.dp, skin.foreground.copy(alpha = 0.09f), primaryCardShape(skin))
+                .border(1.dp, LocalSunpopPalette.current.ink.copy(alpha = 0.09f), primaryCardShape(skin))
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("Ambient Glow Intensity", color = skin.foreground, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text("Ambient Glow Intensity", color = LocalSunpopPalette.current.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 Text(
                     "${(state.themeGlowIntensity * 100).toInt()}%",
                     color = accent,
@@ -12521,9 +12521,9 @@ private fun LegacyUnusedAppAppearancePreviewStub(vm: MainViewModel) {
             Slider(
                 value = state.themeGlowIntensity,
                 onValueChange = { vm.setThemeGlowIntensity(it) },
-                colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent, inactiveTrackColor = skin.foreground.copy(alpha = 0.16f))
+                colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent, inactiveTrackColor = LocalSunpopPalette.current.ink.copy(alpha = 0.16f))
             )
-            Text("Surface Frost", color = skin.foreground, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text("Surface Frost", color = LocalSunpopPalette.current.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(0 to "Solid", 1 to "Tinted Glass", 2 to "Ultra Frosted").forEach { (mode, label) ->
                     val active = state.themeFrostMode == mode
@@ -12532,17 +12532,17 @@ private fun LegacyUnusedAppAppearancePreviewStub(vm: MainViewModel) {
                             .weight(1f)
                             .kiloPressScale()
                             .clip(RoundedCornerShape(10.dp))
-                            .background(if (active) accent.copy(alpha = 0.22f) else skin.foreground.copy(alpha = 0.06f))
-                            .border(1.dp, if (active) accent else skin.foreground.copy(alpha = 0.1f), RoundedCornerShape(10.dp))
+                            .background(if (active) accent.copy(alpha = 0.22f) else LocalSunpopPalette.current.ink.copy(alpha = 0.06f))
+                            .border(1.dp, if (active) accent else LocalSunpopPalette.current.ink.copy(alpha = 0.1f), RoundedCornerShape(10.dp))
                             .clickable { vm.setThemeFrostMode(mode) }
                             .padding(vertical = 8.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(label, color = if (active) accent else skin.mutedForeground, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        Text(label, color = if (active) accent else LocalSunpopPalette.current.mutedInk, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                     }
                 }
             }
-            Text("Corner Geometry", color = skin.foreground, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text("Corner Geometry", color = LocalSunpopPalette.current.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf(-1 to "Theme", 0 to "Soft 24", 1 to "Bal 16", 2 to "Sharp 8").forEach { (preset, label) ->
                     val active = state.themeCornerPreset == preset
@@ -12551,27 +12551,27 @@ private fun LegacyUnusedAppAppearancePreviewStub(vm: MainViewModel) {
                             .weight(1f)
                             .kiloPressScale()
                             .clip(RoundedCornerShape(10.dp))
-                            .background(if (active) accent.copy(alpha = 0.22f) else skin.foreground.copy(alpha = 0.06f))
-                            .border(1.dp, if (active) accent else skin.foreground.copy(alpha = 0.1f), RoundedCornerShape(10.dp))
+                            .background(if (active) accent.copy(alpha = 0.22f) else LocalSunpopPalette.current.ink.copy(alpha = 0.06f))
+                            .border(1.dp, if (active) accent else LocalSunpopPalette.current.ink.copy(alpha = 0.1f), RoundedCornerShape(10.dp))
                             .clickable { vm.setThemeCornerPreset(preset) }
                             .padding(vertical = 8.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(label, color = if (active) accent else skin.mutedForeground, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        Text(label, color = if (active) accent else LocalSunpopPalette.current.mutedInk, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                     }
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Pure OLED Black", color = skin.foreground, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Deep #000000 canvas on dark themes", color = skin.mutedForeground, fontSize = 11.sp)
+                    Text("Pure OLED Black", color = LocalSunpopPalette.current.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Deep #000000 canvas on dark themes", color = LocalSunpopPalette.current.mutedInk, fontSize = 11.sp)
                 }
                 Switch(checked = state.themeOledBlack, onCheckedChange = { vm.setThemeOledBlack(it) })
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Compact Density", color = skin.foreground, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Tighter list spacing across shelves", color = skin.mutedForeground, fontSize = 11.sp)
+                    Text("Compact Density", color = LocalSunpopPalette.current.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Tighter list spacing across shelves", color = LocalSunpopPalette.current.mutedInk, fontSize = 11.sp)
                 }
                 Switch(checked = state.themeCompactDensity, onCheckedChange = { vm.setThemeCompactDensity(it) })
             }
@@ -12583,23 +12583,23 @@ private fun LegacyUnusedAppAppearancePreviewStub(vm: MainViewModel) {
                 rowSkins.forEach { skin ->
                     val selected = state.activeSkin == skin
                     val shape = RoundedCornerShape(skin.cardRadius.coerceAtLeast(4).dp)
-                    val cardBg = Brush.verticalGradient(listOf(skin.canvasTop, skin.canvasMiddle, skin.canvasBottom))
+                    val cardBg = Brush.verticalGradient(listOf(LocalSunpopPalette.current.canvas, LocalSunpopPalette.current.canvas, LocalSunpopPalette.current.canvas))
                     Column(
                         modifier = Modifier.weight(1f).heightIn(min = 188.dp).clip(shape)
                             .background(cardBg)
-                            .border(if (selected) 1.5.dp else 1.dp, if (selected) skin.highlight else skin.foreground.copy(alpha = 0.15f), shape)
+                            .border(if (selected) 1.5.dp else 1.dp, if (selected) skin.highlight else LocalSunpopPalette.current.ink.copy(alpha = 0.15f), shape)
                             .clickable { vm.setSkin(skin) }.padding(10.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                             Box(Modifier.size(9.dp).clip(CircleShape).background(skin.highlight))
-                            Text(skin.title, color = skin.foreground, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            Text(skin.title, color = LocalSunpopPalette.current.ink, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                             if (selected) {
                                 Icon(Icons.Default.CheckCircle, contentDescription = "Active", tint = skin.highlight, modifier = Modifier.size(14.dp))
                             }
                         }
                         AppLayoutPreview(skin)
-                        Text(skin.description, color = skin.mutedForeground, fontSize = 9.sp, lineHeight = 12.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        Text(skin.description, color = LocalSunpopPalette.current.mutedInk, fontSize = 9.sp, lineHeight = 12.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
                         Text(if (selected) "ACTIVE" else "TAP TO APPLY", color = skin.highlight, fontSize = 8.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.8.sp)
                     }
                 }
@@ -12613,9 +12613,9 @@ private fun LegacyUnusedAppAppearancePreviewStub(vm: MainViewModel) {
 @Composable
 private fun AppLayoutPreview(skin: SkinTheme) {
     val accent = skin.highlight
-    val surface = skin.panel
-    val ink = skin.foreground
-    val muted = skin.mutedForeground
+    val surface = LocalSunpopPalette.current.elevated
+    val ink = LocalSunpopPalette.current.ink
+    val muted = LocalSunpopPalette.current.mutedInk
     val artShape = RoundedCornerShape((skin.cardRadius / 2).coerceAtLeast(5).dp)
     val label = when (skin) {
         SkinTheme.SUNSET_GLASS -> "LISTENING SPACE"
@@ -12638,7 +12638,7 @@ private fun AppLayoutPreview(skin: SkinTheme) {
     }
     Column(
         Modifier.fillMaxWidth().height(120.dp).clip(RoundedCornerShape(14.dp))
-            .background(skin.canvasBottom).border(1.dp, ink.copy(alpha = 0.12f), RoundedCornerShape(14.dp)).padding(7.dp),
+            .background(LocalSunpopPalette.current.canvas).border(1.dp, ink.copy(alpha = 0.12f), RoundedCornerShape(14.dp)).padding(7.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -12651,11 +12651,11 @@ private fun AppLayoutPreview(skin: SkinTheme) {
             }
             SkinTheme.YT_MUSIC -> Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) { repeat(4) { Box(Modifier.weight(1f).height(10.dp).clip(CircleShape).background(surface).border(1.dp, ink.copy(alpha = .14f), CircleShape)) } }
-                repeat(2) { Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(5.dp)).background(surface).padding(5.dp)) { Row(verticalAlignment = Alignment.CenterVertically) { Box(Modifier.size(20.dp).clip(RoundedCornerShape(4.dp)).background(Brush.linearGradient(listOf(accent, skin.canvasTop)))); Box(Modifier.padding(start = 5.dp).fillMaxWidth(.6f).height(4.dp).clip(CircleShape).background(ink.copy(alpha = .6f))) } } }
+                repeat(2) { Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(5.dp)).background(surface).padding(5.dp)) { Row(verticalAlignment = Alignment.CenterVertically) { Box(Modifier.size(20.dp).clip(RoundedCornerShape(4.dp)).background(Brush.linearGradient(listOf(accent, LocalSunpopPalette.current.canvas)))); Box(Modifier.padding(start = 5.dp).fillMaxWidth(.6f).height(4.dp).clip(CircleShape).background(ink.copy(alpha = .6f))) } } }
             }
             SkinTheme.JIOSAAVN -> Row(Modifier.weight(1f).fillMaxWidth().clip(artShape).background(surface)) {
                 Column(Modifier.weight(1f).fillMaxHeight().padding(7.dp), verticalArrangement = Arrangement.SpaceBetween) { Text("FEATURED", color = accent, fontSize = 5.sp, fontWeight = FontWeight.Bold); Column { Text("New release", color = ink, fontSize = 9.sp, fontWeight = FontWeight.Bold); Text("Listen now  ›", color = muted, fontSize = 6.sp) } }
-                Box(Modifier.fillMaxHeight().width(66.dp).background(Brush.linearGradient(listOf(accent.copy(alpha = .65f), skin.canvasTop, surface))))
+                Box(Modifier.fillMaxHeight().width(66.dp).background(Brush.linearGradient(listOf(accent.copy(alpha = .65f), LocalSunpopPalette.current.canvas, surface))))
             }
             SkinTheme.PRISM_GLASS -> Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Box(Modifier.fillMaxWidth().weight(1.1f).clip(RoundedCornerShape(7.dp)).background(Brush.linearGradient(listOf(accent.copy(alpha = .9f), Color(0xFFC69C67), Color(0xFF55A58A)))).padding(6.dp), contentAlignment = Alignment.BottomStart) { Text("REPLAY 2026 \u00B7 18h 24m", color = Color.White, fontSize = 7.sp, fontWeight = FontWeight.Bold) }
@@ -12686,7 +12686,7 @@ private fun AppLayoutPreview(skin: SkinTheme) {
                 Column(Modifier.align(Alignment.CenterStart).padding(7.dp)) { Text("AFTER DARK", color = accent, fontSize = 6.sp, fontWeight = FontWeight.Bold); Text("Night Drive", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold) }
             }
             SkinTheme.QOBUZ_EDITORIAL -> Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                Box(Modifier.fillMaxHeight().weight(.8f).clip(RoundedCornerShape(3.dp)).background(Brush.verticalGradient(listOf(accent.copy(alpha = .5f), skin.canvasTop, surface))))
+                Box(Modifier.fillMaxHeight().weight(.8f).clip(RoundedCornerShape(3.dp)).background(Brush.verticalGradient(listOf(accent.copy(alpha = .5f), LocalSunpopPalette.current.canvas, surface))))
                 Column(Modifier.weight(1f).fillMaxHeight().padding(vertical = 5.dp), verticalArrangement = Arrangement.SpaceBetween) { Text("EDITOR'S PICK", color = accent, fontSize = 5.sp, fontWeight = FontWeight.Bold); Column { Text("Listen closely", color = ink, fontSize = 9.sp, fontWeight = FontWeight.SemiBold); Text("24-bit \u00B7 Hi-Res", color = muted, fontSize = 6.sp) }; Box(Modifier.fillMaxWidth(.55f).height(2.dp).background(accent)) }
             }
             SkinTheme.AMAZON_EDITORIAL -> Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -12701,7 +12701,7 @@ private fun AppLayoutPreview(skin: SkinTheme) {
                 Text("K", color = accent.copy(alpha = .22f), fontSize = 84.sp, fontWeight = FontWeight.Black, modifier = Modifier.align(Alignment.CenterEnd))
                 Column(Modifier.align(Alignment.CenterStart).padding(8.dp)) { Text("KILO ORIGINAL", color = accent, fontSize = 6.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp); Text("Made around you.", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold); Text("Personal sound \u00B7 live", color = Color.White.copy(alpha = .75f), fontSize = 6.sp) }
             }
-            SkinTheme.SUNSET_GLASS -> Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Brush.linearGradient(listOf(accent.copy(alpha = .4f), surface, skin.canvasTop))).border(1.dp, ink.copy(alpha = .3f), RoundedCornerShape(14.dp))) {
+            SkinTheme.SUNSET_GLASS -> Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Brush.linearGradient(listOf(accent.copy(alpha = .4f), surface, LocalSunpopPalette.current.canvas))).border(1.dp, ink.copy(alpha = .3f), RoundedCornerShape(14.dp))) {
                 Column(Modifier.align(Alignment.BottomStart).padding(7.dp)) { Text("FLOATING GLASS PLAYER", color = ink.copy(alpha = .72f), fontSize = 5.sp, fontWeight = FontWeight.Bold); Text("A softer listening space", color = ink, fontSize = 9.sp, fontWeight = FontWeight.Bold) }
                 Box(Modifier.align(Alignment.TopEnd).padding(5.dp).size(width = 26.dp, height = 12.dp).clip(CircleShape).background(ink.copy(alpha = .14f)).border(1.dp, ink.copy(alpha = .23f), CircleShape))
             }
@@ -12720,7 +12720,7 @@ private fun AppLayoutPreview(skin: SkinTheme) {
                 7 -> Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     repeat(3) { Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(skin.cardRadius.dp)).background(surface)) }
                 }
-                else -> Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(skin.cardRadius.coerceAtLeast(6).dp)).background(Brush.linearGradient(listOf(accent.copy(alpha = .38f), surface, skin.canvasTop)))) {
+                else -> Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(skin.cardRadius.coerceAtLeast(6).dp)).background(Brush.linearGradient(listOf(accent.copy(alpha = .38f), surface, LocalSunpopPalette.current.canvas)))) {
                     Column(Modifier.align(Alignment.BottomStart).padding(6.dp)) { Text(skin.title, color = ink, fontSize = 9.sp, fontWeight = FontWeight.Bold) }
                 }
             }
@@ -12856,7 +12856,7 @@ fun AndroidAutoSettingsScreen(vm: MainViewModel) {
         ))
     }
     Column(
-        modifier = Modifier.fillMaxSize().statusBarsPadding()
+        modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(LocalSunpopPalette.current.spec.canvasStops)).statusBarsPadding()
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
