@@ -3,10 +3,13 @@ package com.example.kilo.discovery
 import android.util.Log
 import com.example.kilo.companion.SongItemClean
 import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.text.Normalizer
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * KILO v3.9.2 — Shared 3-Hop Mood/Theme Track Resolver (`KiloMood`).
@@ -18,6 +21,10 @@ import java.util.Locale
  */
 object MoodTrackResolver {
     private const val TAG = "KiloMood"
+    private const val CACHE_TTL_MS = 15 * 60 * 1000L
+
+    private data class CachedMood(val result: ResolveResult, val storedAtMs: Long)
+    private val moodCache = ConcurrentHashMap<String, CachedMood>()
 
     private val JUNK_TAGS = listOf(
         "type beat", "1 hour", "2 hour", "10 hour", "non-stop", "non stop",
@@ -195,41 +202,69 @@ object MoodTrackResolver {
         onProgressiveBatch: ((List<SongItemClean>) -> Unit)? = null
     ): ResolveResult = coroutineScope {
         val label = browseId?.takeIf { it.isNotBlank() } ?: moodQuery
-        val playlistIds = mutableListOf<String>()
+        val cacheKey = label.lowercase(Locale.ROOT).trim()
+        val nowMs = System.currentTimeMillis()
+        moodCache[cacheKey]?.takeIf { nowMs - it.storedAtMs < CACHE_TTL_MS && it.result.songs.isNotEmpty() }?.let { hit ->
+            val filtered = hit.result.songs.filterNot {
+                val k = trackIdentityKey(it.title, it.artist)
+                it.id in excludedKeys || k in excludedKeys
+            }
+            if (filtered.isNotEmpty()) {
+                onProgressiveBatch?.invoke(filtered.take(limit))
+                return@coroutineScope hit.result.copy(songs = filtered.take(limit))
+            }
+        }
 
+        val playlistIds = mutableListOf<String>()
         if (!browseId.isNullOrBlank() && fetchBrowsePlaylists != null) {
-            playlistIds += withTimeoutOrNull(3_500L) {
+            playlistIds += withTimeoutOrNull(2_000L) {
                 runCatching { fetchBrowsePlaylists(browseId, browseParams) }.getOrDefault(emptyList())
             }.orEmpty()
         }
-        if (playlistIds.size < 4) {
-            val searched = withTimeoutOrNull(3_500L) {
+        if (playlistIds.size < 3) {
+            val searched = withTimeoutOrNull(2_200L) {
                 runCatching { searchPlaylistIds(moodQuery) }.getOrDefault(emptyList())
             }.orEmpty()
             playlistIds += searched
         }
-        val selected = playlistIds.distinct().take(6)
+        // Cap to 4 playlists for fast response & zero socket starvation
+        val selected = playlistIds.distinct().take(4)
+        if (selected.isEmpty()) {
+            return@coroutineScope filterAndRankFromPlaylists(label, emptyList(), excludedKeys, limit = limit)
+        }
 
-        val deferreds = selected.map { pid ->
-            async {
-                withTimeoutOrNull(3_000L) {
+        // Fastest-first channel streaming: emit the FIRST non-empty playlist immediately
+        // instead of blocking on playlist 0 if playlist 0 is slow.
+        val channel = Channel<List<SongItemClean>>(Channel.UNLIMITED)
+        val jobs = selected.map { pid ->
+            launch {
+                val tracks = withTimeoutOrNull(2_000L) {
                     runCatching { unpackPlaylist(pid) }.getOrDefault(emptyList())
                 }.orEmpty()
+                channel.send(tracks)
             }
         }
 
         val collected = mutableListOf<List<SongItemClean>>()
-        deferreds.forEachIndexed { idx, d ->
-            val tracks = d.await()
-            if (tracks.isNotEmpty()) collected.add(tracks)
-            // Progressive initial batch after first 2 playlists return
-            if (idx == 1 && collected.isNotEmpty() && onProgressiveBatch != null) {
-                val partial = filterAndRankFromPlaylists(label, collected, excludedKeys, limit = 20)
-                if (partial.songs.isNotEmpty()) onProgressiveBatch(partial.songs)
+        var emittedInitial = false
+        repeat(selected.size) {
+            val tracks = channel.receive()
+            if (tracks.isNotEmpty()) {
+                collected.add(tracks)
+                if (!emittedInitial && onProgressiveBatch != null) {
+                    emittedInitial = true
+                    val partial = filterAndRankFromPlaylists(label, collected, excludedKeys, limit = 20)
+                    if (partial.songs.isNotEmpty()) onProgressiveBatch(partial.songs)
+                }
             }
         }
+        jobs.forEach { it.join() }
 
-        filterAndRankFromPlaylists(label, collected, excludedKeys, limit = limit)
+        val finalResult = filterAndRankFromPlaylists(label, collected, excludedKeys, limit = limit)
+        if (finalResult.songs.isNotEmpty()) {
+            moodCache[cacheKey] = CachedMood(finalResult, System.currentTimeMillis())
+        }
+        finalResult
     }
 
     /** Unicode-safe normalization keeping Hindi/Kannada/Tamil/Japanese/accented Latin intact. */

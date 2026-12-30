@@ -2441,11 +2441,26 @@ val spotifySongs = spotifyTracks.map { hybridToSongItemClean(it) }
 withContext(Dispatchers.Main.immediate) {
 if (_state.value.searchQuery.trim() == cleanQuery) {
 val currentResults = _state.value.searchResults
-val merged = SearchEnhancer.merge(
-currentResults,
-spotifySongs,
-key = { it.videoId.ifBlank { it.id } }
-)
+val currentKeys = currentResults.mapTo(mutableSetOf()) { com.example.kilo.discovery.MoodTrackResolver.trackIdentityKey(it.title, it.artist) }
+val rankedCandidates = (currentResults.map {
+    com.example.kilo.search.RankedSearchCandidate(
+        song = it,
+        source = "ytm",
+        isOfficialAudio = !it.title.contains("cover", ignoreCase = true) && !it.title.contains("type beat", ignoreCase = true),
+        corroboratedCrossSource = spotifySongs.any { sp ->
+            com.example.kilo.discovery.MoodTrackResolver.trackIdentityKey(sp.title, sp.artist) ==
+                com.example.kilo.discovery.MoodTrackResolver.trackIdentityKey(it.title, it.artist)
+        }
+    )
+} + spotifySongs.map {
+    com.example.kilo.search.RankedSearchCandidate(
+        song = it,
+        source = "spotify",
+        isOfficialAudio = true,
+        corroboratedCrossSource = com.example.kilo.discovery.MoodTrackResolver.trackIdentityKey(it.title, it.artist) in currentKeys
+    )
+})
+val merged = com.example.kilo.search.SearchRanker.rankAndDeduplicate(cleanQuery, rankedCandidates)
 _state.value = _state.value.copy(
 searchResults = merged,
 isSearching = false
@@ -2477,7 +2492,17 @@ else emptyList<ArtistItem>()
 SearchWorkResult(songsRequest.await() as List<SongItemClean>, playlistsRequest.await() as List<SongItemClean>, artistsRequest.await() as List<ArtistItem>)
 }
 if (_state.value.searchQuery.trim() != cleanQuery) return@launch
-val visibleResults = results.songs.filter { !_state.value.filterMatureContent || !it.isExplicit }
+val rawVisibleResults = results.songs.filter { !_state.value.filterMatureContent || !it.isExplicit }
+val visibleResults = com.example.kilo.search.SearchRanker.rankAndDeduplicate(
+    cleanQuery,
+    rawVisibleResults.map {
+        com.example.kilo.search.RankedSearchCandidate(
+            song = it,
+            source = "ytm",
+            isOfficialAudio = !it.title.contains("cover", ignoreCase = true) && !it.title.contains("type beat", ignoreCase = true)
+        )
+    }
+)
 _state.value = _state.value.copy(
 searchResults = visibleResults,
 communityPlaylistResults = results.playlists,
@@ -2503,10 +2528,20 @@ async(Dispatchers.IO) { runCatching { YtRepo.searchSongs(variant) }.getOrDefault
 }.awaitAll().flatten()
 }.filter { !_state.value.filterMatureContent || !it.isExplicit }
 if (_state.value.searchQuery.trim() == cleanQuery && supplemental.isNotEmpty()) {
-val merged = SearchEnhancer.merge(
+val rawMerged = SearchEnhancer.merge(
 _state.value.searchResults,
 supplemental,
 key = { it.videoId.ifBlank { it.id } }
+)
+val merged = com.example.kilo.search.SearchRanker.rankAndDeduplicate(
+    cleanQuery,
+    rawMerged.map {
+        com.example.kilo.search.RankedSearchCandidate(
+            song = it,
+            source = "ytm",
+            isOfficialAudio = !it.title.contains("cover", ignoreCase = true) && !it.title.contains("type beat", ignoreCase = true)
+        )
+    }
 )
 _state.value = _state.value.copy(searchResults = merged)
 prepareVisibleTracks(merged, "search_supplemental")
@@ -3312,14 +3347,14 @@ val resolverSongs: List<SongItemClean> = if (kind == BrowseCategoryKind.MOOD || 
     }
 } else emptyList()
 
-var queryResults = if (resolverSongs.size >= 12) {
+var queryResults = if (resolverSongs.size >= 8) {
     listOf(category to resolverSongs)
 } else {
     withContext(Dispatchers.IO) {
         coroutineScope {
-            limitedQueries.map { query ->
+            limitedQueries.take(3).map { query ->
                 async(Dispatchers.IO) {
-                    query to (kotlinx.coroutines.withTimeoutOrNull(4_500L) {
+                    query to (kotlinx.coroutines.withTimeoutOrNull(2_500L) {
                         runCatching { YtRepo.searchSongs(query) }.getOrDefault(emptyList())
                     }.orEmpty())
                 }

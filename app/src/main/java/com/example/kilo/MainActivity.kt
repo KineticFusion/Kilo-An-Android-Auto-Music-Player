@@ -13632,6 +13632,14 @@ fun SearchScreen(vm: MainViewModel) {
         else Toast.makeText(context, "Microphone access is needed to identify a song.", Toast.LENGTH_LONG).show()
     }
     LaunchedEffect(Unit) { vm.loadRecognitionHistory() }
+    // Clear previous query automatically whenever leaving Search so re-entering starts fresh.
+    DisposableEffect(Unit) {
+        onDispose {
+            if (vm.state.value.searchQuery.isNotBlank()) {
+                vm.onSearchQueryChanged("")
+            }
+        }
+    }
     val displayList = if (state.searchQuery.isBlank()) emptyList() else state.searchResults
     val playlistQuery = state.searchQuery.trim()
     val savedPlaylistResults = state.savedPlaylists.filter { playlistQuery.isBlank() || it.name.contains(playlistQuery, ignoreCase = true) }
@@ -13711,22 +13719,26 @@ fun SearchScreen(vm: MainViewModel) {
         OutlinedTextField(
             value = state.searchQuery,
             onValueChange = { vm.onSearchQueryChanged(it) },
-            placeholder = { Text("Search songs, artists, albums, playlists...", color = skin.mutedForeground) },
+            placeholder = { Text("Search songs, artists, playlists...", color = LocalSunpopPalette.current.mutedInk) },
             trailingIcon = {
                 if (state.isSearching) {
                     CircularProgressIndicator(color = accent, modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                } else if (state.searchQuery.isNotBlank()) {
+                    IconButton(onClick = { vm.onSearchQueryChanged("") }) {
+                        Icon(Icons.Default.Close, contentDescription = "Clear search", tint = LocalSunpopPalette.current.ink)
+                    }
                 } else {
-                    Icon(Icons.Default.Search, contentDescription = null, tint = skin.foreground)
+                    Icon(Icons.Default.Search, contentDescription = null, tint = LocalSunpopPalette.current.ink)
                 }
             },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
             singleLine = true,
             shape = primaryCardShape(skin),
             colors = OutlinedTextFieldDefaults.colors(
-                focusedTextColor = skin.foreground,
-                unfocusedTextColor = skin.foreground,
+                focusedTextColor = LocalSunpopPalette.current.ink,
+                unfocusedTextColor = LocalSunpopPalette.current.ink,
                 focusedBorderColor = accent,
-                unfocusedBorderColor = skin.foreground.copy(alpha = 0.15f)
+                unfocusedBorderColor = LocalSunpopPalette.current.rimBottom
             )
         )
 
@@ -13736,7 +13748,7 @@ fun SearchScreen(vm: MainViewModel) {
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             itemsIndexed(
-                listOf("Songs", "Artists", "Playlists", "Spotify Albums", "Spotify Playlists"),
+                listOf("Songs", "Artists", "Playlists", "Albums", "Spotify"),
                 key = { _, title -> "search_result_tab_$title" },
                 contentType = { _, _ -> "tab" }
             ) { index, title ->
@@ -14221,6 +14233,10 @@ private fun PlaylistDetailScreen(vm: MainViewModel) {
     val skin = state.activeSkin
     val accent = LocalSunpopPalette.current.ctaFill
     var playlistFilterQuery by remember(playlist?.id) { mutableStateOf("") }
+    var showEditPlaylistDialog by remember(playlist?.id) { mutableStateOf(false) }
+    var editName by remember(playlist?.id, playlist?.name) { mutableStateOf(playlist?.name.orEmpty()) }
+    var editDesc by remember(playlist?.id, playlist?.description) { mutableStateOf(playlist?.description.orEmpty()) }
+    var editMode by remember(playlist?.id) { mutableStateOf(false) }
     val allSongs = playlist?.songs.orEmpty()
     val displayedSongs = remember(allSongs, playlistFilterQuery) {
         val q = playlistFilterQuery.trim()
@@ -14231,10 +14247,53 @@ private fun PlaylistDetailScreen(vm: MainViewModel) {
     }
     val playableTracks = allSongs.filter { it.videoId.isNotBlank() || it.isDownloaded }
     val actionsEnabled = playlist != null && playableTracks.isNotEmpty() && !state.isLoadingPlaylistDetail
+    val isEditableLocal = playlist != null && playlist.source != "youtube_music"
 
-    Column(Modifier.fillMaxSize()) {
+    if (showEditPlaylistDialog && playlist != null) {
+        AlertDialog(
+            onDismissRequest = { showEditPlaylistDialog = false },
+            containerColor = LocalSunpopPalette.current.elevated,
+            title = { Text("Edit Playlist", color = LocalSunpopPalette.current.ink, fontWeight = FontWeight.Black) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = editName,
+                        onValueChange = { editName = it },
+                        label = { Text("Playlist name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = editDesc,
+                        onValueChange = { editDesc = it },
+                        label = { Text("Description (optional)") },
+                        maxLines = 2,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        vm.updatePlaylistDetails(playlist.id, editName, editDesc, playlist.coverUrl)
+                        showEditPlaylistDialog = false
+                    },
+                    enabled = editName.isNotBlank()
+                ) {
+                    Text("Save", color = accent, fontWeight = FontWeight.Black)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEditPlaylistDialog = false }) {
+                    Text("Cancel", color = LocalSunpopPalette.current.mutedInk)
+                }
+            }
+        )
+    }
+
+    Column(Modifier.fillMaxSize().background(Brush.verticalGradient(LocalSunpopPalette.current.spec.canvasStops))) {
         Row(
-            Modifier.fillMaxWidth().padding(start = 8.dp, end = 18.dp, top = 8.dp, bottom = 8.dp),
+            Modifier.fillMaxWidth().padding(start = 8.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = vm::handleSystemBack) {
@@ -14244,12 +14303,24 @@ private fun PlaylistDetailScreen(vm: MainViewModel) {
                 Text("PLAYLIST", color = accent, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.5.sp)
                 Text(
                     playlist?.name ?: "Playlist",
-                    color = Color.White,
+                    color = LocalSunpopPalette.current.ink,
                     fontSize = 22.sp,
-                    fontWeight = FontWeight.ExtraBold,
+                    fontWeight = FontWeight.Black,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+            }
+            if (isEditableLocal) {
+                IconButton(onClick = { editName = playlist!!.name; editDesc = playlist.description; showEditPlaylistDialog = true }) {
+                    Icon(Icons.Default.Edit, contentDescription = "Edit playlist", tint = LocalSunpopPalette.current.ink)
+                }
+                IconButton(onClick = { editMode = !editMode }) {
+                    Icon(
+                        if (editMode) Icons.Default.Check else Icons.Default.Delete,
+                        contentDescription = if (editMode) "Done editing" else "Remove songs",
+                        tint = if (editMode) accent else LocalSunpopPalette.current.mutedInk
+                    )
+                }
             }
             if (state.isLoadingPlaylistDetail) {
                 CircularProgressIndicator(color = accent, modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
@@ -14542,9 +14613,9 @@ private fun PlaylistDetailScreen(vm: MainViewModel) {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
                         Text(
                             "Songs (${displayedSongs.size})",
-                            color = Color.White,
+                            color = LocalSunpopPalette.current.ink,
                             fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Black
                         )
                         if (allSongs.size > 15) {
                             Spacer(Modifier.height(8.dp))
@@ -14564,12 +14635,30 @@ private fun PlaylistDetailScreen(vm: MainViewModel) {
                     key = { index, song -> "playlist_detail_${playlist.id}_${song.videoId.ifBlank { song.id }}_$index" },
                     contentType = { _, _ -> "song" }
                 ) { _, song ->
-                    BitchordSongRowItem(
-                        song,
-                        state.activeSong.id == song.id,
-                        onClick = { vm.playSongFromShelf(song, displayedSongs, "phone_playlist_detail") },
-                        vm = vm
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(Modifier.weight(1f)) {
+                            BitchordSongRowItem(
+                                song,
+                                state.activeSong.id == song.id,
+                                onClick = { vm.playSongFromShelf(song, displayedSongs, "phone_playlist_detail") },
+                                vm = vm
+                            )
+                        }
+                        if (editMode && isEditableLocal) {
+                            IconButton(
+                                onClick = { vm.removeSongFromPlaylist(playlist.id, song.id.ifBlank { song.videoId }) }
+                            ) {
+                                Icon(
+                                    Icons.Default.Delete,
+                                    contentDescription = "Remove from playlist",
+                                    tint = Color(0xFFD32F2F)
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
