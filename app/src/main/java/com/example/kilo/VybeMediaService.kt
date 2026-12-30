@@ -3621,7 +3621,34 @@ class VybeMediaService : MediaLibraryService() {
             val query = current?.let { "songs similar to ${it.title} by ${it.artist}" } ?: "popular music discovery"
             songItems(YtRepo.searchSongs(query))
         }
-        parentId == "radio:trending" -> songItems(YtRepo.searchSongs("trending popular songs ${Locale.getDefault().displayCountry}"))
+        parentId == "radio:trending" -> {
+            val country = Locale.getDefault().displayCountry
+            val trendingSongs = kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+                com.example.kilo.discovery.MoodTrackResolver.resolveMoodTracks(
+                    moodQuery = "trending songs $country",
+                    limit = 30,
+                    searchPlaylistIds = { q ->
+                        runCatching { YtRepo.searchYouTubePlaylists("$q playlist") }
+                            .getOrDefault(emptyList())
+                            .map { it.id.ifBlank { it.videoId } }
+                            .filter { it.isNotBlank() }
+                            .take(4)
+                    },
+                    unpackPlaylist = { pid ->
+                        runCatching { YtRepo.fetchPlaylistTracks(pid) }.getOrDefault(emptyList())
+                    }
+                ).songs
+            }.ifEmpty { YtRepo.searchSongs("trending popular songs $country") }
+            val sparkQueue = com.example.kilo.discovery.spark.SparkDiscoveryEngine.buildDiscoveryQueue(
+                activeAnchors = quickPicksSongs().take(8),
+                forgottenGems = SessionStore.recentSongs().drop(10).take(10),
+                charts = trendingSongs,
+                adjacentPool = trendingSongs,
+                limit = 25,
+                context = this
+            ).map { it.song }.ifEmpty { trendingSongs }
+            songItems(sparkQueue)
+        }
         parentId == "radio:artists" -> childrenOf(TAB_ARTISTS)
         parentId == TAB_RADIO_BROWSE -> {
             val stations = (RadioStationStore.load(this, "radio_favorites") +
@@ -3774,7 +3801,21 @@ class VybeMediaService : MediaLibraryService() {
         }
         parentId.startsWith("search:query:") -> {
             val query = Uri.decode(parentId.removePrefix("search:query:"))
-            songItems(YtRepo.searchSongs(query))
+            val raw = YtRepo.searchSongs(query)
+            val ranked = com.example.kilo.search.SearchRanker.rankAndDeduplicate(
+                query,
+                raw.mapIndexed { idx, it ->
+                    com.example.kilo.search.RankedSearchCandidate(
+                        song = it,
+                        source = "ytm",
+                        playCount = YtRepo.viewCountsByVideoId[it.videoId] ?: 0L,
+                        isOfficialAudio = it.album.isNotBlank() && it.album != "YouTube Music" &&
+                            !it.title.contains("cover", ignoreCase = true) && !it.title.contains("status", ignoreCase = true),
+                        apiRankIndex = idx
+                    )
+                }
+            )
+            songItems(ranked)
         }
         parentId.startsWith("radio:") && parentId != "radio:genres" && parentId != "radio:moods" && parentId != "radio:regional" -> emptyList()
         parentId == TAB_SONGS -> songItems(localLibrarySongs())
@@ -3787,13 +3828,38 @@ class VybeMediaService : MediaLibraryService() {
             songItems(localLibrarySongs().filter { it.album.equals(album, ignoreCase = true) })
         }
         parentId.startsWith("discovery:") -> {
-            val query = when (parentId.removePrefix("discovery:")) {
+            val key = parentId.removePrefix("discovery:")
+            val query = when (key) {
                 "new_releases" -> "new releases latest popular songs"
                 "rising_artists" -> "rising artists new music"
-                "recommended_artists" -> "recommended artists similar to my favorite artists"
-                else -> "new music discovery"
+                "recommended_artists" -> "trending artists popular songs"
+                else -> "trending music discovery"
             }
-            songItems(YtRepo.searchSongs(query))
+            val resolved = kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+                com.example.kilo.discovery.MoodTrackResolver.resolveMoodTracks(
+                    moodQuery = query,
+                    limit = 25,
+                    searchPlaylistIds = { q ->
+                        runCatching { YtRepo.searchYouTubePlaylists("$q playlist") }
+                            .getOrDefault(emptyList())
+                            .map { it.id.ifBlank { it.videoId } }
+                            .filter { it.isNotBlank() }
+                            .take(4)
+                    },
+                    unpackPlaylist = { pid ->
+                        runCatching { YtRepo.fetchPlaylistTracks(pid) }.getOrDefault(emptyList())
+                    }
+                ).songs
+            }.ifEmpty { YtRepo.searchSongs(query) }
+            val sparkQueue = com.example.kilo.discovery.spark.SparkDiscoveryEngine.buildDiscoveryQueue(
+                activeAnchors = quickPicksSongs().take(8),
+                forgottenGems = SessionStore.recentSongs().drop(10).take(10),
+                charts = resolved,
+                adjacentPool = resolved,
+                limit = 25,
+                context = this
+            ).map { it.song }.ifEmpty { resolved }
+            songItems(sparkQueue)
         }
         parentId == TAB_PICKS -> quickPicksItems()
         parentId == TAB_BROWSE -> browseCategories()
@@ -3801,7 +3867,36 @@ class VybeMediaService : MediaLibraryService() {
             matchingHomeShelf("listen again")?.songs?.takeIf { it.isNotEmpty() } ?: SessionStore.recentSongs()
         )
         parentId == TAB_HEARD_SHORTS -> songItems(matchingHomeShelf("short")?.songs.orEmpty())
-        parentId == TAB_TRENDING -> songItems(matchingHomeShelf("trend", "viral", "top hits", "popular")?.songs.orEmpty())
+        parentId == TAB_TRENDING -> {
+            val shelfSongs = matchingHomeShelf("trend", "viral", "top hits", "popular")?.songs.orEmpty()
+            val trending = shelfSongs.ifEmpty {
+                kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+                    com.example.kilo.discovery.MoodTrackResolver.resolveMoodTracks(
+                        moodQuery = "trending popular songs ${Locale.getDefault().displayCountry}",
+                        limit = 25,
+                        searchPlaylistIds = { q ->
+                            runCatching { YtRepo.searchYouTubePlaylists("$q playlist") }
+                                .getOrDefault(emptyList())
+                                .map { it.id.ifBlank { it.videoId } }
+                                .filter { it.isNotBlank() }
+                                .take(4)
+                        },
+                        unpackPlaylist = { pid ->
+                            runCatching { YtRepo.fetchPlaylistTracks(pid) }.getOrDefault(emptyList())
+                        }
+                    ).songs
+                }
+            }
+            val sparkTrending = com.example.kilo.discovery.spark.SparkDiscoveryEngine.buildDiscoveryQueue(
+                activeAnchors = quickPicksSongs().take(6),
+                forgottenGems = emptyList(),
+                charts = trending,
+                adjacentPool = trending,
+                limit = 25,
+                context = this
+            ).map { it.song }.ifEmpty { trending }
+            songItems(sparkTrending)
+        }
         parentId == TAB_LIBRARY -> listOf(
             carTile(TAB_LIKED, "Liked Songs", "Your saved tracks", AndroidAutoR.drawable.ic_auto_liked),
             carTile(TAB_PLAYLISTS, "Playlists", "Your saved playlists", AndroidAutoR.drawable.ic_auto_playlists),
