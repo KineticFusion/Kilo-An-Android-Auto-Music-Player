@@ -2442,22 +2442,27 @@ withContext(Dispatchers.Main.immediate) {
 if (_state.value.searchQuery.trim() == cleanQuery) {
 val currentResults = _state.value.searchResults
 val currentKeys = currentResults.mapTo(mutableSetOf()) { com.example.kilo.discovery.MoodTrackResolver.trackIdentityKey(it.title, it.artist) }
-val rankedCandidates = (currentResults.map {
+val rankedCandidates = (currentResults.mapIndexed { idx, it ->
     com.example.kilo.search.RankedSearchCandidate(
         song = it,
         source = "ytm",
-        isOfficialAudio = !it.title.contains("cover", ignoreCase = true) && !it.title.contains("type beat", ignoreCase = true),
+        playCount = YtRepo.viewCountsByVideoId[it.videoId] ?: 0L,
+        isOfficialAudio = it.album.isNotBlank() && it.album != "YouTube Music" &&
+            !it.title.contains("cover", ignoreCase = true) && !it.title.contains("status", ignoreCase = true),
         corroboratedCrossSource = spotifySongs.any { sp ->
             com.example.kilo.discovery.MoodTrackResolver.trackIdentityKey(sp.title, sp.artist) ==
                 com.example.kilo.discovery.MoodTrackResolver.trackIdentityKey(it.title, it.artist)
-        }
+        },
+        apiRankIndex = idx
     )
-} + spotifySongs.map {
+} + spotifySongs.mapIndexed { idx, it ->
     com.example.kilo.search.RankedSearchCandidate(
         song = it,
         source = "spotify",
+        playCount = YtRepo.viewCountsByVideoId[it.videoId] ?: 0L,
         isOfficialAudio = true,
-        corroboratedCrossSource = com.example.kilo.discovery.MoodTrackResolver.trackIdentityKey(it.title, it.artist) in currentKeys
+        corroboratedCrossSource = com.example.kilo.discovery.MoodTrackResolver.trackIdentityKey(it.title, it.artist) in currentKeys,
+        apiRankIndex = idx
     )
 })
 val merged = com.example.kilo.search.SearchRanker.rankAndDeduplicate(cleanQuery, rankedCandidates)
@@ -2495,11 +2500,14 @@ if (_state.value.searchQuery.trim() != cleanQuery) return@launch
 val rawVisibleResults = results.songs.filter { !_state.value.filterMatureContent || !it.isExplicit }
 val visibleResults = com.example.kilo.search.SearchRanker.rankAndDeduplicate(
     cleanQuery,
-    rawVisibleResults.map {
+    rawVisibleResults.mapIndexed { idx, it ->
         com.example.kilo.search.RankedSearchCandidate(
             song = it,
             source = "ytm",
-            isOfficialAudio = !it.title.contains("cover", ignoreCase = true) && !it.title.contains("type beat", ignoreCase = true)
+            playCount = YtRepo.viewCountsByVideoId[it.videoId] ?: 0L,
+            isOfficialAudio = it.album.isNotBlank() && it.album != "YouTube Music" &&
+                !it.title.contains("cover", ignoreCase = true) && !it.title.contains("status", ignoreCase = true),
+            apiRankIndex = idx
         )
     }
 )
@@ -2535,11 +2543,14 @@ key = { it.videoId.ifBlank { it.id } }
 )
 val merged = com.example.kilo.search.SearchRanker.rankAndDeduplicate(
     cleanQuery,
-    rawMerged.map {
+    rawMerged.mapIndexed { idx, it ->
         com.example.kilo.search.RankedSearchCandidate(
             song = it,
             source = "ytm",
-            isOfficialAudio = !it.title.contains("cover", ignoreCase = true) && !it.title.contains("type beat", ignoreCase = true)
+            playCount = YtRepo.viewCountsByVideoId[it.videoId] ?: 0L,
+            isOfficialAudio = it.album.isNotBlank() && it.album != "YouTube Music" &&
+                !it.title.contains("cover", ignoreCase = true) && !it.title.contains("status", ignoreCase = true),
+            apiRankIndex = idx
         )
     }
 )

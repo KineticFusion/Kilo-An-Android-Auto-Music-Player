@@ -51,6 +51,23 @@ object YtRepo {
     @Volatile
     var userAuthCookie: String = ""
 
+    /** Real parsed play/view counts keyed by videoId for popularity-ranked search. */
+    val viewCountsByVideoId = ConcurrentHashMap<String, Long>()
+
+    private fun parseCompactCount(raw: String): Long? {
+        val m = Regex("([0-9]+(?:[.,][0-9]+)?)\\s*([KMBkmb])?\\s*(?:views?|plays?)", RegexOption.IGNORE_CASE).find(raw)
+            ?: return null
+        val numStr = m.groupValues[1].replace(",", "")
+        val base = numStr.toDoubleOrNull() ?: return null
+        val mult = when (m.groupValues[2].uppercase(Locale.ROOT)) {
+            "B" -> 1_000_000_000.0
+            "M" -> 1_000_000.0
+            "K" -> 1_000.0
+            else -> 1.0
+        }
+        return (base * mult).toLong().takeIf { it > 0L }
+    }
+
     @Volatile
     private var regionOverride: String = "AUTO"
 
@@ -1243,8 +1260,13 @@ object YtRepo {
 
         val meta = runsText(col(1)).joinToString("").split("•").map { it.trim() }
             .filter { it.isNotEmpty() && it != "Song" && it != "Video" }
+        val viewCountToken = meta.firstOrNull { parseCompactCount(it) != null }
+        val parsedViews = viewCountToken?.let(::parseCompactCount) ?: 0L
+        if (parsedViews > 0L) {
+            viewCountsByVideoId[videoId] = parsedViews
+        }
         val durStr = meta.lastOrNull { Regex("\\d+(:\\d+)+").matches(it) }.orEmpty()
-        val nonDur = meta.filter { it != durStr }
+        val nonDur = meta.filter { it != durStr && it != viewCountToken }
         val artist = nonDur.firstOrNull() ?: "Unknown"
         val album = nonDur.getOrNull(1) ?: "YouTube Music"
         val thumb = bestThumb(

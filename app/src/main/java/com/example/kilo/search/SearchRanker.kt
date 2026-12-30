@@ -44,7 +44,8 @@ data class RankedSearchCandidate(
     val source: String = "ytm",
     val playCount: Long = 0L,
     val isOfficialAudio: Boolean = false,
-    val corroboratedCrossSource: Boolean = false
+    val corroboratedCrossSource: Boolean = false,
+    val apiRankIndex: Int = -1
 )
 
 object SearchRanker {
@@ -52,7 +53,9 @@ object SearchRanker {
 
     private val JUNK_MODIFIERS = listOf(
         "1 hour", "non-stop", "non stop", "jukebox", "slowed", "sped up",
-        "type beat", "feel", "vibes", "karaoke", "no copyright", "cover", "loop"
+        "type beat", "feel", "vibes", "karaoke", "no copyright", "cover", "loop",
+        "reupload", "re-upload", "whatsapp", "status", "8d audio", "bass boosted",
+        "lyric video", "lyrics video", "nightcore"
     )
 
     fun rankAndDeduplicate(
@@ -94,9 +97,13 @@ object SearchRanker {
                 score += 6.0
             }
 
-            // 3. Log-scaled popularity
+            // 3. Strong log-scaled popularity (real views/plays dominate over reuploaders!)
             if (cand.playCount > 0L) {
-                score += ln(1.0 + cand.playCount.toDouble()) * 1.6
+                score += ln(1.0 + cand.playCount.toDouble()) * 3.8
+            }
+            // API-rank tie-breaker preserves YTM's official popularity order when view counts are missing
+            if (cand.apiRankIndex >= 0) {
+                score += (25 - cand.apiRankIndex).coerceAtLeast(0) * 0.65
             }
 
             // 4. Cross-source consensus boost
