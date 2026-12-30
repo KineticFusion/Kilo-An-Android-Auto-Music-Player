@@ -231,12 +231,13 @@ fun KiloSingModeScreen(vm: MainViewModel) {
         else -> "Original Audio \u00B7 Ready"
     }
 
+    val sunpop = LocalSunpopPalette.current
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(LocalSunpopPalette.current.canvas)
+            .background(Brush.verticalGradient(sunpop.spec.canvasStops))
     ) {
-        // Radial album-art ambient glow (20% alpha)
+        // Subtle album-art ambient tint (14% alpha on Sunpop daylight canvas)
         if (song.coverUrl.isNotBlank()) {
             AsyncImage(
                 model = song.coverUrl,
@@ -244,18 +245,18 @@ fun KiloSingModeScreen(vm: MainViewModel) {
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxSize()
-                    .alpha(0.20f)
+                    .alpha(0.14f)
             )
         }
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
-                    Brush.radialGradient(
+                    Brush.verticalGradient(
                         colors = listOf(
-                            accent.copy(alpha = 0.20f),
-                            LocalSunpopPalette.current.canvas.copy(alpha = 0.88f),
-                            Color(0xFF080A0F)
+                            sunpop.canvas.copy(alpha = 0.86f),
+                            sunpop.accentPrimary.copy(alpha = 0.14f),
+                            sunpop.canvas.copy(alpha = 0.94f)
                         )
                     )
                 )
@@ -266,7 +267,7 @@ fun KiloSingModeScreen(vm: MainViewModel) {
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 136.dp),
+                .padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             // 1. Compact Header + Frosted Status Pill
@@ -653,15 +654,43 @@ fun KiloSingModeScreen(vm: MainViewModel) {
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(
-                            text = "Sing Mixer",
-                            color = Color.White,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            softWrap = false,
-                            modifier = Modifier.weight(1f)
-                        )
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Sing Mixer",
+                                color = LocalSunpopPalette.current.ink,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Black,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                            val singActive = vocalLevel < 0.96f
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(if (singActive) LocalSunpopPalette.current.ctaFill else LocalSunpopPalette.current.mutedInk.copy(alpha = 0.16f))
+                                    .clickable {
+                                        if (singActive) {
+                                            vm.setSingVocalLevel(1.0f)
+                                            vm.setSingBackingLevel(1.0f)
+                                        } else {
+                                            vm.setSingVocalLevel(0.0f)
+                                            vm.setSingBackingLevel(1.0f)
+                                        }
+                                    }
+                                    .padding(horizontal = 9.dp, vertical = 3.dp)
+                            ) {
+                                Text(
+                                    text = if (singActive) "SING ON" else "SING OFF",
+                                    color = if (singActive) com.example.kilo.ui.sunpop.contrastOnColor(LocalSunpopPalette.current.ctaFill) else LocalSunpopPalette.current.ink,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Black
+                                )
+                            }
+                        }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -847,9 +876,9 @@ fun KiloSingModeScreen(vm: MainViewModel) {
                                 ) {
                                     Text(
                                         text = label,
-                                        color = if (selected) Color.White else LocalSunpopPalette.current.mutedInk,
+                                        color = if (selected) LocalSunpopPalette.current.ctaFill else LocalSunpopPalette.current.mutedInk,
                                         fontSize = 11.sp,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
                                         maxLines = 1
                                     )
                                 }

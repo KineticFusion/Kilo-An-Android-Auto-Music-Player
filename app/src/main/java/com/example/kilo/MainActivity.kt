@@ -2896,7 +2896,12 @@ fun VybeMainScaffold(vm: MainViewModel) {
                         ScreenNav.KARAOKE,
                         ScreenNav.SPOTIFY_WEBVIEW
                     )
-                val hasMiniPlayer = !isInvertedOrbitActive &&
+                val isFullScreenModal = state.currentScreen in setOf(
+                    ScreenNav.SING,
+                    ScreenNav.KARAOKE,
+                    ScreenNav.SPOTIFY_WEBVIEW
+                )
+                val hasMiniPlayer = !isInvertedOrbitActive && !isFullScreenModal &&
                     state.uiCustomizations["showMiniPlayer"] != false &&
                     state.playlist.isNotEmpty() &&
                     state.activeSong.id.isNotBlank()
@@ -3091,9 +3096,10 @@ fun VybeMainScaffold(vm: MainViewModel) {
                                             else -> PersonalizedHomeScreen(vm)
                                         }
                                     }
+                                    }
                                 }
 
-                                if (hasMiniPlayer || (!useNavRail && !isInvertedOrbitActive && !showGlobalOrbitRail)) {
+                                if (hasMiniPlayer || (!useNavRail && !isInvertedOrbitActive && !showGlobalOrbitRail && !isFullScreenModal)) {
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -3120,7 +3126,7 @@ fun VybeMainScaffold(vm: MainViewModel) {
                                             }
                                         }
 
-                                        if (!useNavRail && !isInvertedOrbitActive && !showGlobalOrbitRail) {
+                                        if (!useNavRail && !isInvertedOrbitActive && !showGlobalOrbitRail && !isFullScreenModal) {
                                             Box(Modifier.widthIn(max = 560.dp)) {
                                                 BitChordBottomNavPill(state = state, vm = vm)
                                             }
@@ -3174,7 +3180,6 @@ fun VybeMainScaffold(vm: MainViewModel) {
             )
         }
     }
-}
 }
 
 @Composable
@@ -4708,6 +4713,18 @@ fun SongOverflowMenuButton(
                 text = { Text(if (isLiked) "Remove from liked songs" else "Add to liked songs") },
                 leadingIcon = { Icon(if (isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder, contentDescription = null) },
                 onClick = { expanded = false; vm.toggleFavorite(song.id) }
+            )
+            DropdownMenuItem(
+                text = { Text("Open Sing Mode / Karaoke") },
+                leadingIcon = { Icon(Icons.Rounded.Mic, contentDescription = null, tint = LocalSunpopPalette.current.ctaFill) },
+                onClick = {
+                    expanded = false
+                    if (state.activeSong.id != song.id) {
+                        vm.playSongFromShelf(song, listOf(song), "sing_menu")
+                    }
+                    vm.setFullScreenPlayer(false)
+                    vm.setScreen(ScreenNav.SING)
+                }
             )
             DropdownMenuItem(
                 text = { Text("Upscale to 24-bit FLAC") },

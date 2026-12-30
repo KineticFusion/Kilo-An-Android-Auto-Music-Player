@@ -775,6 +775,64 @@ fun InvertedOrbitHomeScreen(
                 }
 
                 // 6C. TOP PICKS POSTER ROW — NETFLIX TOP-10 STYLE 3:4 CARDS
+                item(key = "orbit_trending_5_categories") {
+                    val trendingCategories = listOf(
+                        "Trending Songs" to "Currently hot right now",
+                        "Trending Artists" to "Most played this week",
+                        "Viral & Rising" to "Breakout tracks",
+                        "Trending This Week" to "Fresh weekly charts",
+                        "Top Global Charts" to "Global & local hits"
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            "TRENDING NOW · 5 CHARTS",
+                            color = palette.mutedInk,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 0.9.sp
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            trendingCategories.forEachIndexed { idx, (label, sub) ->
+                                val frame = palette.mixFrames.getOrElse(idx % palette.mixFrames.size) {
+                                    SunpopMixFrame(palette.ctaFill, palette.accentPrimary)
+                                }
+                                val onChip = contrastOnColor(frame.start)
+                                SunpopCartridgeTile(
+                                    tint = frame.start,
+                                    shape = RoundedCornerShape(18.dp),
+                                    lipHeight = 3.dp,
+                                    modifier = Modifier
+                                        .width(138.dp)
+                                        .height(66.dp)
+                                        .sunpopBounceClick { onMoodClick(label) }
+                                ) {
+                                    Column(
+                                        modifier = Modifier.fillMaxSize().padding(horizontal = 11.dp, vertical = 9.dp),
+                                        verticalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            "0${idx + 1} · TRENDING",
+                                            color = onChip.copy(alpha = 0.82f),
+                                            fontSize = 8.sp,
+                                            fontWeight = FontWeight.Black
+                                        )
+                                        Column {
+                                            Text(label, color = onChip, fontSize = 11.sp, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(sub, color = onChip.copy(alpha = 0.85f), fontSize = 8.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 6C. TOP PICKS POSTER ROW — NETFLIX TOP-10 STYLE 3:4 CARDS
                 item(key = "orbit_top_picks_posters") {
                     val posters = (mixSongs + sparkSongs + recentSongs).distinctBy { it.id }.take(8)
                     if (posters.isNotEmpty()) {

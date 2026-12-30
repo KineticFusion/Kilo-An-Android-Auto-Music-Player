@@ -33,6 +33,7 @@ enum class SparkIntensity(val label: String, val badgeText: String, val interval
 }
 
 enum class SparkLane(val shortLabel: String, val badgeLabel: String) {
+    TRENDING_NOW("Trending Now", "SPARK · TRENDING"),
     CROSS_GENRE_BRIDGE("Cross-Genre", "SPARK · CROSS-GENRE"),
     ERA_HOP("Era Hop", "SPARK · ERA HOP"),
     LANGUAGE_CROSSOVER("Language Crossover", "SPARK · LANGUAGE"),
@@ -320,6 +321,10 @@ object SparkDiscoveryEngine {
         }.ifEmpty { candidates }
 
         return when (lane) {
+            SparkLane.TRENDING_NOW -> clean.firstOrNull {
+                val id = it.videoId.ifBlank { it.id }
+                id in chartIds
+            } ?: clean.first()
             SparkLane.UNHEARD_ARTIST -> clean.firstOrNull {
                 it.artist.substringBefore(",").trim().lowercase() !in playedArtists
             } ?: clean.last()
