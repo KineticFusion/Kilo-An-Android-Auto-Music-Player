@@ -2884,12 +2884,13 @@ fun VybeMainScaffold(vm: MainViewModel) {
                 val orbitPreset by com.example.kilo.ui.sunpop.InvertedOrbitManager.preset.collectAsState()
                 val orbitRailLeft by com.example.kilo.ui.sunpop.InvertedOrbitManager.railOnLeft.collectAsState()
                 val orbitRailExpanded by com.example.kilo.ui.sunpop.InvertedOrbitManager.railExpanded.collectAsState()
-                // Strict width-only breakpoint gate (600 dp). Never leak the left/global side rail onto portrait bar phones!
+                // Keep the navigation dock position 100% consistent across Home, Explore, Library, You, and sub-pages!
+                // Inverted Orbit uses its compact vertical SpineRail everywhere (never jumping to the bottom dock when switching tabs).
+                // Classic Sunpop / Original KILO use the bottom dock on phones and the side rail on >= 600 dp tablets.
                 val isMediumOrLargerWidth = maxWidth >= 600.dp
                 val isInvertedOrbitActive = state.currentScreen == ScreenNav.HOME &&
                     orbitPreset == com.example.kilo.ui.sunpop.HomeOrbitPreset.INVERTED_ORBIT
-                val showGlobalOrbitRail = isMediumOrLargerWidth &&
-                    orbitPreset == com.example.kilo.ui.sunpop.HomeOrbitPreset.INVERTED_ORBIT &&
+                val showGlobalOrbitRail = orbitPreset == com.example.kilo.ui.sunpop.HomeOrbitPreset.INVERTED_ORBIT &&
                     state.currentScreen !in setOf(
                         ScreenNav.HOME,
                         ScreenNav.SING,
