@@ -110,7 +110,8 @@ object YtRepo {
     private val inFlightStreams = ConcurrentHashMap<String, CompletableFuture<StreamInfo?>>()
     private val sharedWarmupClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
-            .connectionPool(ConnectionPool(12, 5, TimeUnit.MINUTES))
+            .dispatcher(okhttp3.Dispatcher().apply { maxRequests = 32; maxRequestsPerHost = 12 })
+            .connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
             .connectTimeout(2500, TimeUnit.MILLISECONDS)
             .readTimeout(3500, TimeUnit.MILLISECONDS)
             .build()
@@ -143,11 +144,11 @@ object YtRepo {
             NewPipe.init(
                 NewPipeDownloader(
                     OkHttpClient.Builder()
-                        // The old 15s/30s limits leaked into playback extraction and
-                        // could leave the first selection waiting through a long cold path.
-                        .connectTimeout(5, TimeUnit.SECONDS)
-                        .readTimeout(7, TimeUnit.SECONDS)
-                        .callTimeout(9, TimeUnit.SECONDS)
+                        .dispatcher(okhttp3.Dispatcher().apply { maxRequests = 32; maxRequestsPerHost = 12 })
+                        // Tight interactive timeouts + higher host concurrency prevent 60s Home stalls.
+                        .connectTimeout(4, TimeUnit.SECONDS)
+                        .readTimeout(6, TimeUnit.SECONDS)
+                        .callTimeout(8, TimeUnit.SECONDS)
                         .build()
                 )
             )

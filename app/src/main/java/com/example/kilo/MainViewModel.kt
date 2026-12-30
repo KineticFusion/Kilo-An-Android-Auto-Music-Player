@@ -2036,9 +2036,11 @@ isRefreshingHome = false
 }
 
 fun refreshHomeFeed(forceRotate: Boolean = true) {
+val startMs = System.currentTimeMillis()
 if (forceRotate) homeRefreshSeedOffset++
-lastHomeRefreshMs = System.currentTimeMillis()
+lastHomeRefreshMs = startMs
 _state.value = _state.value.copy(isRefreshingHome = true)
+Log.i("KiloFeedTiming", "shelf=home_refresh action=start forceRotate=$forceRotate seed=$homeRefreshSeedOffset")
 loadHome()
 refreshCompanionFeatures()
 }
@@ -3282,15 +3284,48 @@ val queryRotation = if (forceRefresh && queries.isNotEmpty()) {
 val offset = browseRefreshCounter++ % queries.size
 queries.drop(offset) + queries.take(offset)
 } else queries
-val limitedQueries = queryRotation.take(8)
-var queryResults = withContext(Dispatchers.IO) {
-coroutineScope {
-limitedQueries.map { query ->
-async(Dispatchers.IO) {
-query to runCatching { YtRepo.searchSongs(query) }.getOrDefault(emptyList())
-}
-}.awaitAll()
-}
+val limitedQueries = queryRotation.take(6)
+// SOS 3/4: For Mood & Genre categories, resolve via playlist-first MoodTrackResolver
+// to kill SEO spam ("Night Drive Feel", "Night Drive Changes").
+val resolverSongs: List<SongItemClean> = if (kind == BrowseCategoryKind.MOOD || kind == BrowseCategoryKind.GENRE) {
+    withContext(Dispatchers.IO) {
+        val res = com.example.kilo.discovery.MoodTrackResolver.resolveMoodTracks(
+            moodQuery = category,
+            limit = 40,
+            searchPlaylistIds = { q ->
+                runCatching { YtRepo.searchYouTubePlaylists("$q playlist") }
+                    .getOrDefault(emptyList())
+                    .map { it.id.ifBlank { it.videoId } }
+                    .filter { it.isNotBlank() }
+                    .take(6)
+            },
+            unpackPlaylist = { pid ->
+                runCatching { YtRepo.fetchPlaylistTracks(pid) }.getOrDefault(emptyList())
+            },
+            onProgressiveBatch = { batch ->
+                if (generation == browseCategoryGeneration && batch.isNotEmpty()) {
+                    _state.value = _state.value.copy(browseCategorySongs = batch, isLoadingBrowseCategory = true)
+                }
+            }
+        )
+        res.songs
+    }
+} else emptyList()
+
+var queryResults = if (resolverSongs.size >= 12) {
+    listOf(category to resolverSongs)
+} else {
+    withContext(Dispatchers.IO) {
+        coroutineScope {
+            limitedQueries.map { query ->
+                async(Dispatchers.IO) {
+                    query to (kotlinx.coroutines.withTimeoutOrNull(4_500L) {
+                        runCatching { YtRepo.searchSongs(query) }.getOrDefault(emptyList())
+                    }.orEmpty())
+                }
+            }.awaitAll()
+        }
+    }
 }
 fun matchingCategoryResults(rows: List<Pair<String, List<SongItemClean>>>): List<SongItemClean> {
 val found = if (kind == BrowseCategoryKind.LANGUAGE) {

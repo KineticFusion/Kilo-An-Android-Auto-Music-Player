@@ -2167,11 +2167,16 @@ private fun KiloAppTheme(vm: MainViewModel, content: @Composable () -> Unit) {
             userCompactDensity = state.themeCompactDensity
         )
     }
-    val calibratedDensity = remember(baseDensity.density, baseDensity.fontScale, displaySpec.uiScale, displaySpec.fontScaleMultiplier) {
-        Density(
-            density = (baseDensity.density * displaySpec.uiScale).coerceAtLeast(0.75f),
-            fontScale = (baseDensity.fontScale * displaySpec.fontScaleMultiplier).coerceAtLeast(0.75f)
-        )
+    val calibratedDensity = remember(baseDensity.density, baseDensity.fontScale, displaySpec.uiScale, displaySpec.fontScaleMultiplier, state.themeCompactDensity) {
+        if (state.themeCompactDensity) {
+            Density(
+                density = (baseDensity.density * displaySpec.uiScale).coerceAtLeast(0.85f),
+                fontScale = (baseDensity.fontScale * displaySpec.fontScaleMultiplier).coerceAtLeast(0.85f)
+            )
+        } else {
+            // Do not distort system density/fontScale on portrait bar phones by default.
+            baseDensity
+        }
     }
     val sunpopConfig by com.example.kilo.ui.sunpop.SunpopThemeManager.config.collectAsState()
     val sunpopIsNight = (configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
@@ -2879,9 +2884,12 @@ fun VybeMainScaffold(vm: MainViewModel) {
                 val orbitPreset by com.example.kilo.ui.sunpop.InvertedOrbitManager.preset.collectAsState()
                 val orbitRailLeft by com.example.kilo.ui.sunpop.InvertedOrbitManager.railOnLeft.collectAsState()
                 val orbitRailExpanded by com.example.kilo.ui.sunpop.InvertedOrbitManager.railExpanded.collectAsState()
+                // Strict width-only breakpoint gate (600 dp). Never leak the left/global side rail onto portrait bar phones!
+                val isMediumOrLargerWidth = maxWidth >= 600.dp
                 val isInvertedOrbitActive = state.currentScreen == ScreenNav.HOME &&
                     orbitPreset == com.example.kilo.ui.sunpop.HomeOrbitPreset.INVERTED_ORBIT
-                val showGlobalOrbitRail = orbitPreset == com.example.kilo.ui.sunpop.HomeOrbitPreset.INVERTED_ORBIT &&
+                val showGlobalOrbitRail = isMediumOrLargerWidth &&
+                    orbitPreset == com.example.kilo.ui.sunpop.HomeOrbitPreset.INVERTED_ORBIT &&
                     state.currentScreen !in setOf(
                         ScreenNav.HOME,
                         ScreenNav.SING,
@@ -2892,19 +2900,9 @@ fun VybeMainScaffold(vm: MainViewModel) {
                     state.uiCustomizations["showMiniPlayer"] != false &&
                     state.playlist.isNotEmpty() &&
                     state.activeSong.id.isNotBlank()
-                val useNavRail = adaptiveProfile.isExpanded
-                val isCompactPhone = adaptiveProfile.deviceClass.name == "COMPACT_PHONE"
-                val bottomContentPadding = when {
-                    isInvertedOrbitActive -> 0.dp
-                    showGlobalOrbitRail && hasMiniPlayer -> 88.dp
-                    showGlobalOrbitRail -> 16.dp
-                    useNavRail && hasMiniPlayer -> 82.dp
-                    useNavRail -> 16.dp
-                    hasMiniPlayer && adaptiveProfile.screen.useCompactHeaders -> 132.dp
-                    hasMiniPlayer -> 140.dp
-                    adaptiveProfile.screen.useCompactHeaders -> 70.dp
-                    else -> 78.dp
-                }
+                val useNavRail = isMediumOrLargerWidth && adaptiveProfile.isExpanded
+                val isCompactPhone = maxWidth < 400.dp
+                val bottomContentPadding = 0.dp
 
                 CompositionLocalProvider(LocalAdaptiveLayoutProfile provides adaptiveProfile) {
                     Box(Modifier.fillMaxSize()) {
@@ -2951,18 +2949,24 @@ fun VybeMainScaffold(vm: MainViewModel) {
                                         .padding(start = 10.dp, top = 8.dp, bottom = 10.dp)
                                 )
                             }
-                            Box(
+                            // Content pane Column: MiniPlayer & bottom dock stay strictly INSIDE the content pane
+                            // so they can NEVER overlap a side rail on tablets or phones.
+                            Column(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxHeight()
-                                    .padding(bottom = bottomContentPadding)
                             ) {
                                 Box(
-                                    Modifier
-                                        .widthIn(max = adaptiveProfile.screen.maxContentWidthDp.dp)
-                                        .fillMaxSize()
-                                        .align(Alignment.TopCenter)
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxWidth()
                                 ) {
+                                    Box(
+                                        Modifier
+                                            .widthIn(max = adaptiveProfile.screen.maxContentWidthDp.dp)
+                                            .fillMaxSize()
+                                            .align(Alignment.TopCenter)
+                                    ) {
                                     AnimatedContent(
                                         targetState = state.currentScreen,
                                         transitionSpec = {
@@ -3088,44 +3092,44 @@ fun VybeMainScaffold(vm: MainViewModel) {
                                         }
                                     }
                                 }
+
+                                if (hasMiniPlayer || (!useNavRail && !isInvertedOrbitActive && !showGlobalOrbitRail)) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(
+                                                start = if (isCompactPhone) 8.dp else 12.dp,
+                                                end = if (isCompactPhone) 8.dp else 12.dp,
+                                                top = 4.dp,
+                                                bottom = 6.dp
+                                            ),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        AnimatedVisibility(
+                                            visible = hasMiniPlayer,
+                                            enter = fadeIn(tween(180)) + slideInVertically(tween(220)) { it / 2 },
+                                            exit = fadeOut(tween(140)) + slideOutVertically(tween(160)) { it / 2 }
+                                        ) {
+                                            Box(Modifier.widthIn(max = if (useNavRail) 580.dp else 620.dp)) {
+                                                BitchordFloatingMiniPlayer(
+                                                    state = state,
+                                                    vm = vm,
+                                                    onExpand = { vm.setFullScreenPlayer(true) }
+                                                )
+                                            }
+                                        }
+
+                                        if (!useNavRail && !isInvertedOrbitActive && !showGlobalOrbitRail) {
+                                            Box(Modifier.widthIn(max = 560.dp)) {
+                                                BitChordBottomNavPill(state = state, vm = vm)
+                                            }
+                                        }
+                                    }
+                                }
                             }
                             if (showGlobalOrbitRail && !orbitRailLeft) {
                                 globalRailNode()
-                            }
-                        }
-
-                        Column(
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .fillMaxWidth()
-                                .navigationBarsPadding()
-                                .padding(
-                                    start = if (useNavRail) 96.dp else if (isCompactPhone) 8.dp else 12.dp,
-                                    end = if (isCompactPhone) 8.dp else 12.dp,
-                                    top = 4.dp,
-                                    bottom = 6.dp
-                                ),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            AnimatedVisibility(
-                                visible = hasMiniPlayer,
-                                enter = fadeIn(tween(180)) + slideInVertically(tween(220)) { it / 2 },
-                                exit = fadeOut(tween(140)) + slideOutVertically(tween(160)) { it / 2 }
-                            ) {
-                                Box(Modifier.widthIn(max = if (useNavRail) 580.dp else 620.dp)) {
-                                    BitchordFloatingMiniPlayer(
-                                        state = state,
-                                        vm = vm,
-                                        onExpand = { vm.setFullScreenPlayer(true) }
-                                    )
-                                }
-                            }
-
-                            if (!useNavRail && !isInvertedOrbitActive && !showGlobalOrbitRail) {
-                                Box(Modifier.widthIn(max = 560.dp)) {
-                                    BitChordBottomNavPill(state = state, vm = vm)
-                                }
                             }
                         }
                     }
@@ -3170,6 +3174,7 @@ fun VybeMainScaffold(vm: MainViewModel) {
             )
         }
     }
+}
 }
 
 @Composable
@@ -11810,7 +11815,7 @@ private fun AiKaraokeModelCard(vm: MainViewModel, accent: Color) {
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
                     text = "Karaoke Vocal Model",
-                    color = Color.White,
+                    color = LocalSunpopPalette.current.ink,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold
                 )
@@ -11832,64 +11837,116 @@ private fun AiKaraokeModelCard(vm: MainViewModel, accent: Color) {
                         .clip(RoundedCornerShape(14.dp))
                         .background(if (isSelected) accent.copy(alpha = 0.12f) else Color.Transparent)
                         .clickable { vm.selectKaraokeEngine(engine) }
-                        .padding(vertical = 8.dp, horizontal = 8.dp),
+                        .padding(vertical = 10.dp, horizontal = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        RadioButton(
-                            selected = isSelected,
-                            onClick = { vm.selectKaraokeEngine(engine) },
-                            colors = RadioButtonDefaults.colors(selectedColor = accent, unselectedColor = Color.White.copy(alpha = 0.5f))
+                    RadioButton(
+                        selected = isSelected,
+                        onClick = { vm.selectKaraokeEngine(engine) },
+                        colors = RadioButtonDefaults.colors(
+                            selectedColor = accent,
+                            unselectedColor = LocalSunpopPalette.current.mutedInk.copy(alpha = 0.65f)
                         )
-                        Column(Modifier.weight(1f)) {
-                            Text(engine.title, color = LocalSunpopPalette.current.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                            Text(engine.subtitle, color = LocalSunpopPalette.current.mutedInk, fontSize = 11.sp)
-                        }
-                        if (engine == KaraokeModelEngine.DSP_ONLY) {
+                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        @OptIn(ExperimentalLayoutApi::class)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            itemVerticalAlignment = Alignment.CenterVertically
+                        ) {
                             Text(
-                                text = "Built-in",
-                                color = Color(0xFF38EF7D),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
+                                text = engine.title,
+                                color = LocalSunpopPalette.current.ink,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
                             )
-                        } else {
-                            when (engState) {
-                                is KaraokeModelState.NotDownloaded -> {
-                                    TextButton(onClick = { vm.downloadKaraokeModel(engine) }) {
-                                        Text("Download", color = accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                    }
+                            if (engine == KaraokeModelEngine.DSP_ONLY) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(Color(0xFF159A73).copy(alpha = 0.18f))
+                                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = "Built-in",
+                                        color = Color(0xFF0E7A5B),
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        maxLines = 1
+                                    )
                                 }
-                                is KaraokeModelState.Error -> {
-                                    TextButton(onClick = { vm.downloadKaraokeModel(engine) }) {
-                                        Text("Retry", color = Color(0xFFFF8A80), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        Text(
+                            text = engine.subtitle,
+                            color = LocalSunpopPalette.current.mutedInk,
+                            fontSize = 12.sp,
+                            softWrap = true
+                        )
+                        if (engine != KaraokeModelEngine.DSP_ONLY) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                when (engState) {
+                                    is KaraokeModelState.NotDownloaded -> {
+                                        TextButton(
+                                            onClick = { vm.downloadKaraokeModel(engine) },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                        ) {
+                                            Text("Download", color = accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        }
                                     }
-                                }
-                                is KaraokeModelState.Downloading -> {
-                                    TextButton(onClick = { vm.cancelKaraokeModelDownload(engine) }) {
-                                        Text("Cancel", color = Color(0xFFFF8A80), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    is KaraokeModelState.Error -> {
+                                        TextButton(
+                                            onClick = { vm.downloadKaraokeModel(engine) },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                        ) {
+                                            Text("Retry", color = Color(0xFFD32F2F), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        }
                                     }
-                                }
-                                is KaraokeModelState.Ready -> {
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Text(
-                                            text = String.format(Locale.ROOT, "Ready \u00B7 %.0f MB", engState.sizeMb),
-                                            color = Color(0xFF38EF7D),
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
-                                        )
-                                        TextButton(onClick = { vm.deleteKaraokeModel(engine) }) {
-                                            Text("Delete", color = LocalSunpopPalette.current.mutedInk, fontSize = 11.sp)
+                                    is KaraokeModelState.Downloading -> {
+                                        TextButton(
+                                            onClick = { vm.cancelKaraokeModelDownload(engine) },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                        ) {
+                                            Text("Cancel", color = Color(0xFFD32F2F), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                    is KaraokeModelState.Ready -> {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Text(
+                                                text = String.format(Locale.ROOT, "Ready \u00B7 %.0f MB", engState.sizeMb),
+                                                color = Color(0xFF0E7A5B),
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
+                                            )
+                                            TextButton(
+                                                onClick = { vm.deleteKaraokeModel(engine) },
+                                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                                            ) {
+                                                Text("Delete", color = LocalSunpopPalette.current.mutedInk, fontSize = 11.sp)
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
                     }
+                }
 
                     if (engState is KaraokeModelState.Downloading) {
                         LinearProgressIndicator(
